@@ -1,0 +1,956 @@
+import React, { useId, useRef, useState } from 'react';
+import {
+  Plus,
+  Trash2,
+  Edit2,
+  Check,
+  X,
+  Clock,
+  ChevronDown,
+} from 'lucide-react';
+import { FleetItem } from '../types/report';
+import { calculateDateRangePeriod, formatDateBR } from '../utils/formatReport';
+import { DatePickerField } from './DatePickerField';
+
+interface FleetListManagerProps {
+  title: string;
+  badgeColor: 'amber' | 'sky' | 'emerald';
+  items: FleetItem[];
+  onChange: (updated: FleetItem[]) => void;
+  defaultReason?: string;
+  quickReasons?: string[];
+  reasonOptions?: string[];
+  prefixPlaceholder?: string;
+  prefixMask?: 'srv-1234';
+  reasonLabel?: string;
+  reasonPlaceholder?: string;
+  descriptionLabel?: string;
+  descriptionPlaceholder?: string;
+  descriptionMaxLength?: number;
+  showObservations?: boolean;
+  showRegistrationTime?: boolean;
+  useDateRange?: boolean;
+  formId?: string;
+}
+
+export const FleetListManager: React.FC<FleetListManagerProps> = ({
+  title,
+  badgeColor,
+  items,
+  onChange,
+  defaultReason = '',
+  quickReasons = [],
+  reasonOptions = [],
+  prefixPlaceholder = 'Ex: 2131',
+  prefixMask,
+  reasonLabel = 'Motivo',
+  reasonPlaceholder = 'Motivo / Status...',
+  descriptionLabel = 'Descrição',
+  descriptionPlaceholder = 'Descreva o problema ou detalhe...',
+  descriptionMaxLength,
+  showObservations = false,
+  showRegistrationTime = false,
+  useDateRange = false,
+  formId,
+}) => {
+  const generatedFormId = useId();
+  const resolvedFormId = formId ?? generatedFormId;
+  const [prefixo, setPrefixo] = useState('');
+  const [horaRegistro, setHoraRegistro] = useState('');
+  const [motivo, setMotivo] = useState(defaultReason);
+  const [dataInicial, setDataInicial] = useState('');
+  const [dataFim, setDataFim] = useState('');
+  const [descricao, setDescricao] = useState('');
+  const [observacoes, setObservacoes] = useState('');
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editPrefixo, setEditPrefixo] = useState('');
+  const [editHoraRegistro, setEditHoraRegistro] = useState('');
+  const [editMotivo, setEditMotivo] = useState('');
+  const [editDataInicial, setEditDataInicial] = useState('');
+  const [editDataFim, setEditDataFim] = useState('');
+  const [editDescricao, setEditDescricao] = useState('');
+  const [editObservacoes, setEditObservacoes] = useState('');
+  const timeInputRef = useRef<HTMLInputElement | null>(null);
+
+  const openNativePicker = (input: HTMLInputElement | null) => {
+    if (!input) return;
+    input.focus();
+    try {
+      input.showPicker?.();
+    } catch {
+      // Fallback to standard focus when showPicker is unavailable
+    }
+  };
+
+  const formPeriod = calculateDateRangePeriod(dataInicial, dataFim);
+  const editPeriod = calculateDateRangePeriod(editDataInicial, editDataFim);
+
+  const buildDateRangeSummary = (start: string, end: string) => {
+    const cleanStart = start.trim();
+    const cleanEnd = end.trim();
+    if (cleanStart && cleanEnd) {
+      const period = calculateDateRangePeriod(cleanStart, cleanEnd);
+      const suffix = period.label && !period.isInvalid ? ` (${period.label})` : '';
+      return `${formatDateBR(cleanStart)} a ${formatDateBR(cleanEnd)}${suffix}`;
+    }
+    if (cleanStart) return `Início: ${formatDateBR(cleanStart)}`;
+    if (cleanEnd) return `Fim: ${formatDateBR(cleanEnd)}`;
+    return 'Em hibernação';
+  };
+
+  const formatPrefixValue = (raw: string): string => {
+    if (!prefixMask) return raw;
+    const upper = raw.toUpperCase();
+    let letters = '';
+    let digits = '';
+    let inDigits = false;
+
+    for (const ch of upper) {
+      if (!inDigits && letters.length < 3 && /[A-Z]/.test(ch)) {
+        letters += ch;
+      } else if (/[0-9]/.test(ch)) {
+        inDigits = true;
+        if (letters.length === 3 && digits.length < 4) {
+          digits += ch;
+        }
+      } else if (ch === '-' && letters.length === 3) {
+        inDigits = true;
+      }
+    }
+
+    if (digits.length > 0) {
+      return `${letters}-${digits}`.slice(0, 8);
+    }
+    if (letters.length === 3 && upper.endsWith('-')) {
+      return `${letters}-`;
+    }
+    return letters;
+  };
+
+  const handleAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPrefix = prefixo.trim();
+
+    if (useDateRange) {
+      if (!cleanPrefix || !dataInicial.trim() || formPeriod.isInvalid) return;
+
+      const newItem: FleetItem = {
+        id: crypto.randomUUID(),
+        prefixo: cleanPrefix,
+        motivo: buildDateRangeSummary(dataInicial, dataFim),
+        dataInicial: dataInicial.trim(),
+        ...(dataFim.trim() ? { dataFim: dataFim.trim() } : {}),
+        ...(showRegistrationTime && descricao.trim()
+          ? { descricao: descricao.trim() }
+          : {}),
+        ...(showObservations && observacoes.trim()
+          ? { observacoes: observacoes.trim() }
+          : {}),
+      };
+
+      onChange([...items, newItem]);
+      setPrefixo('');
+      setHoraRegistro('');
+      setDataInicial('');
+      setDataFim('');
+      setDescricao('');
+      setObservacoes('');
+      setShowAddForm(false);
+      return;
+    }
+
+    const cleanReason = (motivo.trim() || defaultReason).trim();
+    if (!cleanPrefix || !cleanReason) return;
+
+    const formattedMotivo =
+      reasonOptions.length > 0
+        ? cleanReason
+        : cleanReason.endsWith('.')
+          ? cleanReason
+          : `${cleanReason}.`;
+
+    const newItem: FleetItem = {
+      id: crypto.randomUUID(),
+      prefixo: cleanPrefix,
+      motivo: formattedMotivo,
+      ...(showRegistrationTime && descricao.trim()
+        ? { descricao: descricao.trim() }
+        : {}),
+      ...(showObservations && observacoes.trim()
+        ? { observacoes: observacoes.trim() }
+        : {}),
+      ...(showRegistrationTime && horaRegistro.trim()
+        ? { horaRegistro: horaRegistro.trim() }
+        : {}),
+    };
+
+    onChange([...items, newItem]);
+    setPrefixo('');
+    setHoraRegistro('');
+    setMotivo(defaultReason);
+    setDescricao('');
+    setObservacoes('');
+    setShowAddForm(false);
+  };
+
+  const handleRemove = (id: string) => {
+    onChange(items.filter((item) => item.id !== id));
+  };
+
+  const startEdit = (item: FleetItem) => {
+    setEditingId(item.id);
+    setEditPrefixo(item.prefixo);
+    setEditHoraRegistro(item.horaRegistro ?? '');
+    setEditMotivo(item.motivo);
+    setEditDataInicial(item.dataInicial ?? '');
+    setEditDataFim(item.dataFim ?? '');
+    setEditDescricao(item.descricao ?? '');
+    setEditObservacoes(item.observacoes ?? '');
+  };
+
+  const saveEdit = (id: string) => {
+    if (!editPrefixo.trim()) return;
+    if (useDateRange) {
+      if (!editDataInicial.trim() || editPeriod.isInvalid) return;
+      onChange(
+        items.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                prefixo: editPrefixo.trim(),
+                motivo: buildDateRangeSummary(editDataInicial, editDataFim),
+                dataInicial: editDataInicial.trim(),
+                dataFim: editDataFim.trim() || undefined,
+                descricao: showRegistrationTime ? editDescricao.trim() : item.descricao,
+                observacoes: showObservations ? editObservacoes.trim() || undefined : item.observacoes,
+                horaRegistro: undefined,
+              }
+            : item
+        )
+      );
+      setEditingId(null);
+      return;
+    }
+
+    if (!editMotivo.trim()) return;
+    const formattedReason =
+      reasonOptions.length > 0
+        ? editMotivo.trim()
+        : editMotivo.trim().endsWith('.')
+          ? editMotivo.trim()
+          : `${editMotivo.trim()}.`;
+
+    onChange(
+      items.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              prefixo: editPrefixo.trim(),
+              motivo: formattedReason,
+              descricao: showRegistrationTime ? editDescricao.trim() : item.descricao,
+              observacoes: showObservations ? editObservacoes.trim() || undefined : item.observacoes,
+              horaRegistro: showRegistrationTime ? editHoraRegistro.trim() : item.horaRegistro,
+            }
+          : item
+      )
+    );
+    setEditingId(null);
+  };
+
+  const badgeStyle =
+    badgeColor === 'amber'
+      ? 'bg-amber-100 text-amber-800 border-amber-200'
+      : badgeColor === 'emerald'
+        ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+        : 'bg-sky-100 text-sky-800 border-sky-200';
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-semibold text-slate-800">{title}</span>
+        <span
+          className={`inline-flex items-baseline gap-1.5 px-2.5 py-1 rounded-[4px] border ${badgeStyle}`}
+        >
+          <span className="text-base sm:text-lg font-bold leading-none tabular-nums">
+            {items.length}
+          </span>
+          <span className="text-xs font-semibold">
+            {items.length === 1 ? 'veículo' : 'veículos'}
+          </span>
+        </span>
+      </div>
+
+      {items.length > 0 &&
+        (showRegistrationTime ? (
+        <div className="rounded-xl bg-white overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead className="bg-slate-50">
+              <tr className="border-b border-slate-200">
+                <th className="py-2.5 pl-3.5 pr-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                  Frota nº
+                </th>
+                {useDateRange ? (
+                  <>
+                    <th className="py-2.5 px-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                      Data Inicial
+                    </th>
+                    <th className="py-2.5 px-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                      Data Fim
+                    </th>
+                  </>
+                ) : (
+                  <th className="py-2.5 px-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                    {reasonLabel}
+                  </th>
+                )}
+                <th className="py-2.5 px-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                  {descriptionLabel}
+                </th>
+                {showObservations && (
+                  <th className="py-2.5 px-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                    Observação
+                  </th>
+                )}
+                <th className="py-2.5 px-3 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                  {useDateRange ? 'Período' : 'HR. REG.'}
+                </th>
+                <th className="py-2.5 pl-2 pr-3 w-16" aria-label="Ações" />
+              </tr>
+            </thead>
+            <tbody className="bg-white divide-y divide-slate-200">
+              {items.map((item) => {
+                if (editingId === item.id) {
+                  return (
+                    <tr key={item.id}>
+                      <td colSpan={useDateRange ? 6 : showObservations ? 6 : 5} className="p-3">
+                        <div className="space-y-2">
+                          <div className="flex flex-col sm:flex-row sm:items-start gap-2">
+                            <input
+                              type="text"
+                              value={editPrefixo}
+                              maxLength={prefixMask ? 8 : undefined}
+                              onChange={(e) => setEditPrefixo(formatPrefixValue(e.target.value))}
+                              placeholder={prefixMask ? prefixPlaceholder : 'Frota nº'}
+                              className={`w-full px-2.5 py-1.5 text-xs font-mono-report font-semibold border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
+                                prefixMask ? 'sm:w-32 uppercase' : 'sm:w-24'
+                              }`}
+                            />
+                            {useDateRange ? (
+                              <>
+                                <input
+                                  type="date"
+                                  value={editDataInicial}
+                                  onChange={(e) => setEditDataInicial(e.target.value)}
+                                  aria-label="Data Inicial"
+                                  className="w-full sm:w-auto px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                />
+                                <input
+                                  type="date"
+                                  value={editDataFim}
+                                  min={editDataInicial || undefined}
+                                  onChange={(e) => setEditDataFim(e.target.value)}
+                                  aria-label="Data Fim"
+                                  className="w-full sm:w-auto px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                />
+                              </>
+                            ) : reasonOptions.length > 0 ? (
+                              <select
+                                value={editMotivo}
+                                onChange={(e) => setEditMotivo(e.target.value)}
+                                className="w-full sm:w-auto px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                              >
+                                <option value="">Selecione</option>
+                                {reasonOptions.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                                {editMotivo && !reasonOptions.includes(editMotivo) && (
+                                  <option value={editMotivo}>{editMotivo}</option>
+                                )}
+                              </select>
+                            ) : (
+                              <input
+                                type="text"
+                                value={editMotivo}
+                                onChange={(e) => setEditMotivo(e.target.value)}
+                                placeholder={reasonLabel}
+                                className="w-full sm:w-36 px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                              />
+                            )}
+                            <textarea
+                              rows={
+                                descriptionMaxLength
+                                  ? 1
+                                  : Math.max(1, editDescricao.split('\n').length)
+                              }
+                              value={editDescricao}
+                              maxLength={descriptionMaxLength}
+                              onChange={(e) =>
+                                setEditDescricao(
+                                  descriptionMaxLength
+                                    ? e.target.value
+                                        .replace(/[\r\n]+/g, '')
+                                        .slice(0, descriptionMaxLength)
+                                    : e.target.value
+                                )
+                              }
+                              placeholder={descriptionPlaceholder ? descriptionLabel : undefined}
+                              className={`block py-1.5 text-xs leading-4 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none ${
+                                descriptionMaxLength
+                                  ? 'w-[126px] max-w-full px-2.5 overflow-hidden whitespace-nowrap shrink-0'
+                                  : 'flex-1 w-full px-2.5 [field-sizing:content]'
+                              }`}
+                            />
+                            {showObservations && (
+                              <textarea
+                                rows={Math.max(1, editObservacoes.split('\n').length)}
+                                value={editObservacoes}
+                                onChange={(e) => setEditObservacoes(e.target.value)}
+                                placeholder="Observação"
+                                className="block flex-1 w-full px-2.5 py-1.5 text-xs leading-4 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none [field-sizing:content]"
+                              />
+                            )}
+                            {useDateRange ? (
+                              <input
+                                type="text"
+                                readOnly
+                                value={editPeriod.label || '—'}
+                                aria-label="Período"
+                                className={`w-full sm:w-28 px-2.5 py-1.5 text-xs border rounded-md bg-slate-100 focus:outline-none ${
+                                  editPeriod.isInvalid
+                                    ? 'border-red-300 text-red-600 font-medium'
+                                    : 'border-slate-200 text-slate-700 font-medium'
+                                }`}
+                              />
+                            ) : (
+                              <input
+                                type="time"
+                                value={editHoraRegistro}
+                                onChange={(e) => setEditHoraRegistro(e.target.value)}
+                                aria-label="HR. REG."
+                                className="w-full sm:w-28 px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                              />
+                            )}
+                          </div>
+
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => saveEdit(item.id)}
+                              disabled={useDateRange && editPeriod.isInvalid}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 disabled:cursor-not-allowed rounded transition cursor-pointer"
+                              title="Salvar edição"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              Salvar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingId(null)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-200 rounded transition cursor-pointer"
+                              title="Cancelar"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              Cancelar
+                            </button>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                }
+
+                const itemPeriod = useDateRange
+                  ? calculateDateRangePeriod(item.dataInicial, item.dataFim)
+                  : null;
+
+                return (
+                  <tr key={item.id} className="text-sm align-top bg-white">
+                    <td className="py-2.5 pl-3.5 pr-3 font-mono-report font-semibold text-slate-900 whitespace-nowrap">
+                      {item.prefixo}
+                    </td>
+                    {useDateRange ? (
+                      <>
+                        <td className="py-2.5 px-3 font-medium text-slate-800 whitespace-nowrap">
+                          {item.dataInicial ? (
+                            formatDateBR(item.dataInicial)
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 font-medium text-slate-800 whitespace-nowrap">
+                          {item.dataFim ? (
+                            formatDateBR(item.dataFim)
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                      </>
+                    ) : (
+                      <td className="py-2.5 px-3 font-medium text-slate-800 whitespace-nowrap">
+                        {item.motivo}
+                      </td>
+                    )}
+                    <td className="py-2.5 px-3 text-slate-700 whitespace-pre-wrap break-words">
+                      {item.descricao || <span className="text-slate-400">—</span>}
+                    </td>
+                    {showObservations && (
+                      <td className="py-2.5 px-3 text-slate-700 whitespace-pre-wrap break-words">
+                        {item.observacoes || <span className="text-slate-400">—</span>}
+                      </td>
+                    )}
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      {useDateRange ? (
+                        itemPeriod?.label && !itemPeriod.isInvalid ? (
+                          <span className="text-slate-800 font-medium">
+                            {itemPeriod.label}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )
+                      ) : item.horaRegistro ? (
+                        <span className="text-slate-800 font-medium">
+                          {item.horaRegistro}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 pl-2 pr-3">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => startEdit(item)}
+                          className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-slate-200/70 rounded transition cursor-pointer"
+                          title="Editar"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemove(item.id)}
+                          className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded transition cursor-pointer"
+                          title="Remover"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <ul className="space-y-1.5">
+          {items.map((item) => (
+            <li
+              key={item.id}
+              className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm"
+            >
+              {editingId === item.id ? (
+                <div className="flex-1 flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={editPrefixo}
+                    onChange={(e) => setEditPrefixo(e.target.value)}
+                    className="w-full sm:w-24 px-2 py-1 text-xs font-bold border border-slate-300 rounded bg-white"
+                  />
+                  <input
+                    type="text"
+                    value={editMotivo}
+                    onChange={(e) => setEditMotivo(e.target.value)}
+                    className="flex-1 px-2 py-1 text-xs border border-slate-300 rounded bg-white"
+                  />
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => saveEdit(item.id)}
+                      className="p-1 text-emerald-700 hover:bg-emerald-100 rounded cursor-pointer"
+                      title="Salvar edição"
+                    >
+                      <Check className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(null)}
+                      className="p-1 text-slate-500 hover:bg-slate-200 rounded cursor-pointer"
+                      title="Cancelar"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="font-mono-report font-bold text-slate-900">
+                      {item.prefixo}:
+                    </span>
+                    <span className="text-slate-700">{item.motivo}</span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => startEdit(item)}
+                      className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-slate-200/70 rounded transition cursor-pointer"
+                      title="Editar"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemove(item.id)}
+                      className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded transition cursor-pointer"
+                      title="Remover"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      ))}
+
+      {showRegistrationTime ? (
+        showAddForm ? (
+        <form
+          id={resolvedFormId}
+          onSubmit={handleAdd}
+          className="p-3.5 rounded-xl bg-slate-50 border border-slate-200"
+        >
+          <div className="flex flex-col sm:flex-row sm:flex-wrap lg:flex-nowrap sm:items-start gap-2">
+            <div
+              className={
+                prefixMask
+                  ? 'w-auto shrink-0'
+                  : useDateRange
+                    ? 'w-full sm:w-24 shrink-0'
+                    : 'w-full sm:w-28 shrink-0'
+              }
+            >
+              <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                Frota nº
+              </label>
+              <input
+                type="text"
+                value={prefixo}
+                maxLength={prefixMask ? 8 : undefined}
+                onChange={(e) => setPrefixo(formatPrefixValue(e.target.value))}
+                placeholder={prefixPlaceholder}
+                className={`px-3 py-2 text-sm font-mono-report font-semibold bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
+                  prefixMask
+                    ? 'h-[38px] w-[100px] uppercase placeholder:normal-case'
+                    : 'w-full'
+                }`}
+              />
+            </div>
+
+            {useDateRange ? (
+              <>
+                <div className="w-full sm:w-auto shrink-0">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                    Data Inicial
+                  </label>
+                  <DatePickerField
+                    value={dataInicial}
+                    onChange={(nextStart) => {
+                      setDataInicial(nextStart);
+                      if (dataFim && nextStart && dataFim < nextStart) {
+                        setDataFim('');
+                      }
+                    }}
+                    ariaLabel="Data Inicial"
+                    buttonAriaLabel="Selecionar data inicial"
+                  />
+                </div>
+
+                <div className="w-full sm:w-auto shrink-0">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                    Data Fim
+                  </label>
+                  <DatePickerField
+                    value={dataFim}
+                    min={dataInicial || undefined}
+                    onChange={setDataFim}
+                    ariaLabel="Data Fim"
+                    buttonAriaLabel="Selecionar data fim"
+                  />
+                </div>
+              </>
+            ) : (
+              <div
+                className={
+                  reasonOptions.length > 0
+                    ? 'w-full sm:w-auto shrink-0'
+                    : 'flex-1 min-w-0'
+                }
+              >
+                <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                  {reasonLabel}
+                </label>
+                {reasonOptions.length > 0 ? (
+                  <div className="relative inline-block w-full sm:w-auto">
+                    <select
+                      value={motivo}
+                      onChange={(e) => setMotivo(e.target.value)}
+                      className={`w-full sm:w-auto appearance-none pl-3 pr-8 py-2 text-sm bg-white border border-slate-300 rounded-lg hover:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-600 cursor-pointer transition ${
+                        motivo ? 'font-medium text-slate-800' : 'text-slate-400'
+                      }`}
+                    >
+                      <option value="">Selecione</option>
+                      {reasonOptions.map((opt) => (
+                        <option key={opt} value={opt} className="text-slate-800">
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                  </div>
+                ) : (
+                  <input
+                    type="text"
+                    value={motivo}
+                    onChange={(e) => setMotivo(e.target.value)}
+                    placeholder={reasonPlaceholder}
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                )}
+              </div>
+            )}
+
+            {showObservations && (
+              <div
+                className={
+                  descriptionMaxLength
+                    ? 'w-[126px] max-w-full shrink-0'
+                    : 'flex-1 min-w-0'
+                }
+              >
+                <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                  {descriptionLabel}
+                </label>
+                <textarea
+                  rows={
+                    descriptionMaxLength ? 1 : Math.max(1, descricao.split('\n').length)
+                  }
+                  value={descricao}
+                  maxLength={descriptionMaxLength}
+                  onChange={(e) =>
+                    setDescricao(
+                      descriptionMaxLength
+                        ? e.target.value
+                            .replace(/[\r\n]+/g, '')
+                            .slice(0, descriptionMaxLength)
+                        : e.target.value
+                    )
+                  }
+                  placeholder={descriptionPlaceholder || undefined}
+                  className={`block w-full min-h-[38px] py-2 text-sm leading-5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none ${
+                    descriptionMaxLength
+                      ? 'px-2.5 overflow-hidden whitespace-nowrap'
+                      : 'px-3 [field-sizing:content]'
+                  }`}
+                />
+              </div>
+            )}
+
+            {useDateRange ? (
+              <div className="w-full sm:w-28 shrink-0">
+                <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                  Período
+                </label>
+                <input
+                  type="text"
+                  readOnly
+                  value={formPeriod.label || '—'}
+                  aria-label="Período"
+                  className={`w-full px-3 py-2 text-sm border rounded-lg bg-slate-100 focus:outline-none ${
+                    formPeriod.isInvalid
+                      ? 'border-red-300 text-red-600 font-medium'
+                      : formPeriod.label
+                        ? 'border-slate-200 text-slate-800 font-medium'
+                        : 'border-slate-200 text-slate-400'
+                  }`}
+                />
+              </div>
+            ) : (
+              <div className="w-full sm:w-auto shrink-0">
+                <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                  HR. REG.
+                </label>
+                <div className="relative inline-flex items-center w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={() => openNativePicker(timeInputRef.current)}
+                    aria-label="Selecionar hora do registro"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-emerald-700 hover:text-emerald-900 cursor-pointer transition"
+                  >
+                    <Clock className="w-4 h-4" />
+                  </button>
+                  <input
+                    ref={timeInputRef}
+                    type="time"
+                    value={horaRegistro}
+                    onChange={(e) => setHoraRegistro(e.target.value)}
+                    className="w-full sm:w-auto pl-2.5 pr-8 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 [&::-webkit-calendar-picker-indicator]:hidden"
+                  />
+                </div>
+              </div>
+            )}
+
+            {!showObservations && (
+              <div
+                className={
+                  descriptionMaxLength
+                    ? 'w-[126px] max-w-full shrink-0'
+                    : 'w-full sm:flex-1 sm:min-w-[160px]'
+                }
+              >
+                <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                  {descriptionLabel}
+                </label>
+                <textarea
+                  rows={
+                    descriptionMaxLength ? 1 : Math.max(1, descricao.split('\n').length)
+                  }
+                  value={descricao}
+                  maxLength={descriptionMaxLength}
+                  onChange={(e) =>
+                    setDescricao(
+                      descriptionMaxLength
+                        ? e.target.value
+                            .replace(/[\r\n]+/g, '')
+                            .slice(0, descriptionMaxLength)
+                        : e.target.value
+                    )
+                  }
+                  placeholder={descriptionPlaceholder || undefined}
+                  className={`block w-full min-h-[38px] py-2 text-sm leading-5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none ${
+                    descriptionMaxLength
+                      ? 'px-2.5 overflow-hidden whitespace-nowrap'
+                      : 'px-3 [field-sizing:content]'
+                  }`}
+                />
+              </div>
+            )}
+
+            {showObservations && (
+              <div className="w-full sm:flex-1 sm:min-w-[160px]">
+                <label className="block text-xs font-semibold text-slate-600 mb-1 whitespace-nowrap">
+                  Observação
+                </label>
+                <textarea
+                  rows={Math.max(1, observacoes.split('\n').length)}
+                  value={observacoes}
+                  onChange={(e) => setObservacoes(e.target.value)}
+                  placeholder="Observações"
+                  className="block w-full min-h-[38px] px-3 py-2 text-sm leading-5 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none [field-sizing:content]"
+                />
+              </div>
+            )}
+
+            <div className="w-full sm:w-auto shrink-0">
+              <span
+                className="hidden sm:block text-xs font-semibold mb-1 select-none invisible"
+                aria-hidden="true"
+              >
+                &nbsp;
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="submit"
+                  disabled={
+                    useDateRange
+                      ? !prefixo.trim() || !dataInicial.trim() || formPeriod.isInvalid
+                      : !prefixo.trim() || !(motivo.trim() || defaultReason.trim())
+                  }
+                  className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold transition cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4" />
+                  Incluir
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddForm(false);
+                    setPrefixo('');
+                    setHoraRegistro('');
+                    setMotivo(defaultReason);
+                    setDataInicial('');
+                    setDataFim('');
+                    setDescricao('');
+                    setObservacoes('');
+                  }}
+                  aria-label="Fechar formulário"
+                  title="Fechar"
+                  className="h-[38px] w-[38px] inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </form>
+        ) : (
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowAddForm(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Adicionar
+            </button>
+          </div>
+        )
+      ) : (
+        <form onSubmit={handleAdd} className="pt-1 space-y-2">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={prefixo}
+              onChange={(e) => setPrefixo(e.target.value)}
+              placeholder={prefixPlaceholder}
+              className="w-full sm:w-28 px-3 py-2 text-sm font-mono-report font-semibold border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
+            <input
+              type="text"
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+              placeholder={reasonPlaceholder}
+              className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            />
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-sm font-medium rounded-lg transition cursor-pointer shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              Adicionar
+            </button>
+          </div>
+
+          {quickReasons.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {quickReasons.map((reason) => (
+                <button
+                  key={reason}
+                  type="button"
+                  onClick={() => setMotivo(reason)}
+                  className="text-[11px] px-2 py-0.5 rounded bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-800 border border-slate-200 transition cursor-pointer"
+                >
+                  + {reason}
+                </button>
+              ))}
+            </div>
+          )}
+        </form>
+      )}
+    </div>
+  );
+};
