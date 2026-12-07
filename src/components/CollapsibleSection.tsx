@@ -28,7 +28,7 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
 }) => {
   return (
     <section
-      className={`bg-white rounded-2xl border shadow-2xs overflow-hidden transition-colors ${
+      className={`bg-white rounded-2xl border shadow-2xs transition-colors ${
         hasError
           ? 'border-red-400'
           : isOpen
@@ -41,6 +41,8 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
         onClick={onToggle}
         aria-expanded={isOpen}
         className={`w-full px-5 py-1 min-h-[48px] flex items-center justify-between gap-3 text-left transition cursor-pointer ${
+          isOpen ? 'rounded-t-2xl' : 'rounded-2xl'
+        } ${
           hasError
             ? isOpen
               ? 'bg-red-50/80 hover:bg-red-50 border-b border-red-200'

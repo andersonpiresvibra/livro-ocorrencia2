@@ -355,31 +355,30 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
                                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                                     Data Inicial
                                   </label>
-                                  <input
-                                    type="date"
+                                  <DatePickerField
+                                    compact
                                     value={editDataInicial}
-                                    onChange={(e) => {
-                                      const nextStart = e.target.value;
+                                    onChange={(nextStart) => {
                                       setEditDataInicial(nextStart);
                                       if (editDataFim && nextStart && editDataFim < nextStart) {
                                         setEditDataFim('');
                                       }
                                     }}
-                                    aria-label="Data Inicial"
-                                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                    ariaLabel="Data Inicial"
+                                    buttonAriaLabel="Selecionar data inicial"
                                   />
                                 </div>
                                 <div className="sm:col-span-3 min-w-0">
                                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                                     Data Fim
                                   </label>
-                                  <input
-                                    type="date"
+                                  <DatePickerField
+                                    compact
                                     value={editDataFim}
                                     min={editDataInicial || undefined}
-                                    onChange={(e) => setEditDataFim(e.target.value)}
-                                    aria-label="Data Fim"
-                                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                    onChange={setEditDataFim}
+                                    ariaLabel="Data Fim"
+                                    buttonAriaLabel="Selecionar data fim"
                                   />
                                 </div>
                                 <div className="sm:col-span-3 min-w-0">
