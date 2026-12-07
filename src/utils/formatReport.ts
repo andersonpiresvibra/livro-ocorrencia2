@@ -168,7 +168,7 @@ export function formatJetLeakDetails(item: JetLeakItem): string {
 export function generateFormattedReport(
   form: ShiftReportForm,
   mode: 'whatsapp' | 'plain',
-  options?: { includeTitle?: boolean }
+  options?: { includeTitle?: boolean; includeHeaderMetadata?: boolean }
 ): string {
   const b = (text: string) => (mode === 'whatsapp' ? `*${text}*` : text);
 
@@ -278,28 +278,33 @@ export function generateFormattedReport(
   );
 
   const includeTitle = options?.includeTitle !== false;
+  const includeHeaderMetadata = options?.includeHeaderMetadata !== false;
   const lines: string[] = [
     ...(includeTitle ? [b('LIVRO DE OCORRÊNCIA DIGITAL — RELATÓRIO DE TURNO'), ''] : []),
-    `${b('DATA:')} ${dataFormatada}`,
-    `${b('TURNO:')} ${turnoLabel}`,
   ];
 
-  if (supervisao) {
-    lines.push(`${b('SUPERVISÃO:')} ${supervisao}`);
+  if (includeHeaderMetadata) {
+    lines.push(
+      `${b('DATA:')} ${dataFormatada}`,
+      `${b('TURNO:')} ${turnoLabel}`
+    );
+
+    if (supervisao) {
+      lines.push(`${b('SUPERVISÃO:')} ${supervisao}`);
+    }
+
+    if (liderTurnoLt) {
+      lines.push(`${b('LÍDER DE TURNO (LT):')} ${liderTurnoLt}`);
+    }
+
+    if (editor) {
+      lines.push(`${b('EDITOR:')} ${editor}`);
+    }
+
+    lines.push('');
   }
 
-  if (liderTurnoLt) {
-    lines.push(`${b('LÍDER DE TURNO (LT):')} ${liderTurnoLt}`);
-  }
-
-  if (editor) {
-    lines.push(`${b('EDITOR:')} ${editor}`);
-  }
-
-  lines.push(
-    '',
-    `${b('AUSÊNCIA:')} ${ausenciaTexto}`
-  );
+  lines.push(`${b('AUSÊNCIA:')} ${ausenciaTexto}`);
 
   if (hasAusencias) {
     if (ausencias.length > 0) {

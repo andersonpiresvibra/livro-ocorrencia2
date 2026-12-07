@@ -167,89 +167,139 @@ export const JetLeakListManager: React.FC<JetLeakListManagerProps> = ({
                 if (editingId === item.id) {
                   return (
                     <tr key={item.id}>
-                      <td colSpan={6} className="p-3">
-                        <div className="space-y-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <select
-                              value={editLocal}
-                              onChange={(e) => setEditLocal(e.target.value)}
-                              className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                            >
-                              <option value="Ilha">Ilha</option>
-                              <option value="Pátio">Pátio</option>
-                              <option value="Outros">Outros</option>
-                            </select>
-                            <input
-                              type="text"
-                              maxLength={8}
-                              value={editDetalheLocal}
-                              onChange={(e) => setEditDetalheLocal(e.target.value)}
-                              placeholder={getJetLeakLocationDetailLabel(editLocal)}
-                              className="w-24 px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                            />
-                            <input
-                              type="text"
-                              maxLength={8}
-                              value={editFrota}
-                              onChange={(e) =>
-                                setEditFrota(formatFleetCodeMask(e.target.value))
-                              }
-                              placeholder="SRV-2122"
-                              className="w-24 px-2.5 py-1.5 text-xs font-mono-report uppercase border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                            />
-                            <input
-                              type="text"
-                              maxLength={15}
-                              value={editOperador}
-                              onChange={(e) => setEditOperador(e.target.value)}
-                              placeholder="Operador"
-                              className="flex-1 min-w-[110px] px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                            />
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              maxLength={4}
-                              value={editQtdMantas}
-                              onChange={(e) =>
-                                setEditQtdMantas(e.target.value.replace(/\D/g, ''))
-                              }
-                              placeholder="Mantas (0)"
-                              className="w-20 px-2 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                            />
-                            <input
-                              type="time"
-                              value={editHoraFato}
-                              onChange={(e) => setEditHoraFato(e.target.value)}
-                              className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      <td
+                        colSpan={6}
+                        className="p-3.5 bg-emerald-50/45 border-y border-emerald-200"
+                      >
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                            <div className="min-w-0">
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                Local
+                              </label>
+                              <div className="relative">
+                                <select
+                                  value={editLocal}
+                                  onChange={(e) => setEditLocal(e.target.value)}
+                                  className="w-full appearance-none pl-2.5 pr-7 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 cursor-pointer"
+                                >
+                                  <option value="Ilha">Ilha</option>
+                                  <option value="Pátio">Pátio</option>
+                                  <option value="Outros">Outros</option>
+                                  {editLocal &&
+                                    !['Ilha', 'Pátio', 'Outros'].includes(editLocal) && (
+                                      <option value={editLocal}>{editLocal}</option>
+                                    )}
+                                </select>
+                                <ChevronDown className="w-3.5 h-3.5 text-slate-500 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+                              </div>
+                            </div>
+
+                            <div className="min-w-0">
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1 truncate">
+                                {getJetLeakLocationDetailLabel(editLocal)}
+                              </label>
+                              <input
+                                type="text"
+                                maxLength={8}
+                                value={editDetalheLocal}
+                                onChange={(e) => setEditDetalheLocal(e.target.value)}
+                                placeholder={getJetLeakLocationDetailLabel(editLocal)}
+                                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                              />
+                            </div>
+
+                            <div className="min-w-0">
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                Frota
+                              </label>
+                              <input
+                                type="text"
+                                maxLength={8}
+                                value={editFrota}
+                                onChange={(e) =>
+                                  setEditFrota(formatFleetCodeMask(e.target.value))
+                                }
+                                placeholder="SRV-2122"
+                                className="w-full px-2.5 py-1.5 text-xs font-mono-report uppercase border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                              />
+                            </div>
+
+                            <div className="min-w-0">
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                Operador
+                              </label>
+                              <input
+                                type="text"
+                                maxLength={15}
+                                value={editOperador}
+                                onChange={(e) => setEditOperador(e.target.value)}
+                                placeholder="Operador"
+                                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                              />
+                            </div>
+
+                            <div className="min-w-0">
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                Mantas
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={4}
+                                value={editQtdMantas}
+                                onChange={(e) =>
+                                  setEditQtdMantas(e.target.value.replace(/\D/g, ''))
+                                }
+                                placeholder="0"
+                                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                              />
+                            </div>
+
+                            <div className="min-w-0">
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                Hr. Fato
+                              </label>
+                              <input
+                                type="time"
+                                value={editHoraFato}
+                                onChange={(e) => setEditHoraFato(e.target.value)}
+                                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Observações (opcional)
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={editObservacoes}
+                              onChange={(e) => setEditObservacoes(e.target.value)}
+                              placeholder="Observações sobre o vazamento (opcional)..."
+                              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
                             />
                           </div>
 
-                          <textarea
-                            rows={3}
-                            value={editObservacoes}
-                            onChange={(e) => setEditObservacoes(e.target.value)}
-                            placeholder="Observações sobre o vazamento (opcional)..."
-                            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                          />
-
-                          <div className="flex items-center justify-end gap-1">
-                            <button
-                              type="button"
-                              onClick={() => saveEdit(item.id)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 rounded transition cursor-pointer"
-                              title="Salvar edição"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                              Salvar
-                            </button>
+                          <div className="flex items-center justify-end gap-2">
                             <button
                               type="button"
                               onClick={() => setEditingId(null)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-200 rounded transition cursor-pointer"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition cursor-pointer"
                               title="Cancelar"
                             >
                               <X className="w-3.5 h-3.5" />
                               Cancelar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => saveEdit(item.id)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition cursor-pointer"
+                              title="Salvar edição"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              Salvar
                             </button>
                           </div>
                         </div>

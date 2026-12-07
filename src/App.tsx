@@ -5,7 +5,7 @@ import {
   Save,
   History,
   Printer,
-  RotateCcw,
+  BrushCleaning,
   ShieldAlert,
   Truck,
   FileText,
@@ -20,7 +20,6 @@ import {
   Share2,
   Mail,
   ChevronUp,
-  ChevronLeft,
   ChevronsUpDown,
   Eye,
   Users,
@@ -43,7 +42,6 @@ import {
   getTodayISO,
   formatDateBR,
   formatJetLeakDetails,
-  generateFormattedReport,
   parseShiftPeriod,
   composeShiftPeriod,
 } from './utils/formatReport';
@@ -54,10 +52,13 @@ import { WorkPermitListManager } from './components/WorkPermitListManager';
 import { JetLeakListManager } from './components/JetLeakListManager';
 import { HistoryModal } from './components/HistoryModal';
 import { PrintSheet } from './components/PrintSheet';
+import { ReportSheetBody } from './components/ReportSheetBody';
 import {
   downloadReportPdf,
+  printReportPdf,
   shareReportPdfByEmail,
   shareReportPdfToWhatsApp,
+  warmReportPdfAssets,
 } from './utils/generateReportPdf';
 
 const INITIAL_FORM = (defaultLeader = '', defaultSeniores = ''): ShiftReportForm => {
@@ -137,7 +138,7 @@ export function App() {
   });
   const [profileLoading, setProfileLoading] = useState(true);
   const [copied, setCopied] = useState(false);
-  const [pdfAction, setPdfAction] = useState<'save' | 'whatsapp' | 'email' | null>(null);
+  const [pdfAction, setPdfAction] = useState<'save' | 'print' | 'whatsapp' | 'email' | null>(null);
   const [pdfSavedDone, setPdfSavedDone] = useState(false);
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
   const shareMenuRef = useRef<HTMLDivElement | null>(null);
@@ -145,12 +146,17 @@ export function App() {
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [printModal, setPrintModal] = useState<{
+    open: boolean;
+    savedOk: boolean;
+    numeroRegistro?: number;
+  }>({ open: false, savedOk: false });
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [isPreviewFullscreen, setIsPreviewFullscreen] = useState(false);
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
   const previewSheetRef = useRef<HTMLDivElement | null>(null);
-  const [fitWidthScale, setFitWidthScale] = useState(0.68);
-  const [manualZoom, setManualZoom] = useState<number | null>(null);
+  const [fitWidthScale, setFitWidthScale] = useState(0.7);
+  const [manualZoom, setManualZoom] = useState<number | null>(0.7);
   const [previewSheetHeight, setPreviewSheetHeight] = useState(1123);
   const previewScale = manualZoom ?? fitWidthScale;
   const [showValidationErrors, setShowValidationErrors] = useState(false);
@@ -207,12 +213,16 @@ export function App() {
   };
 
   useEffect(() => {
-    if (!isPreviewOpen) return;
+    if (!isPreviewOpen && !printModal.open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (printModal.open) {
+          setPrintModal((prev) => ({ ...prev, open: false }));
+          return;
+        }
         if (isPreviewFullscreen) {
           setIsPreviewFullscreen(false);
-          setManualZoom(null);
+          setManualZoom(0.7);
           return;
         }
         setIsPreviewOpen(false);
@@ -221,11 +231,8 @@ export function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPreviewOpen, isPreviewFullscreen]);
+  }, [isPreviewOpen, isPreviewFullscreen, printModal.open]);
 
-  const formattedOutput = generateFormattedReport(form, 'plain', {
-    includeTitle: false,
-  });
   const isEditingExisting = Boolean(form.id);
 
   useEffect(() => {
@@ -238,14 +245,17 @@ export function App() {
       const style = window.getComputedStyle(container);
       const padX =
         parseFloat(style.paddingLeft || '0') + parseFloat(style.paddingRight || '0');
+      const padY =
+        parseFloat(style.paddingTop || '0') + parseFloat(style.paddingBottom || '0');
       const availW = Math.max(container.clientWidth - padX, 180);
+      const availH = Math.max(container.clientHeight - padY, 240);
 
       const sheetEl = previewSheetRef.current;
       const measuredHeight = sheetEl
         ? Math.max(sheetEl.scrollHeight, A4_HEIGHT_PX)
         : A4_HEIGHT_PX;
 
-      const nextScale = Math.min(availW / A4_WIDTH_PX, 1);
+      const nextScale = Math.min(availW / A4_WIDTH_PX, availH / A4_HEIGHT_PX, 1);
 
       setPreviewSheetHeight(measuredHeight);
       setFitWidthScale(nextScale);
@@ -258,7 +268,13 @@ export function App() {
       observer.observe(previewSheetRef.current);
     }
     return () => observer.disconnect();
-  }, [isPreviewOpen, isPreviewFullscreen, formattedOutput]);
+  }, [isPreviewOpen, isPreviewFullscreen, form]);
+
+  useEffect(() => {
+    if (isPreviewOpen || printModal.open) {
+      warmReportPdfAssets();
+    }
+  }, [isPreviewOpen, printModal.open]);
 
   const showFeedback = (type: 'success' | 'error', message: string) => {
     setFeedback({ type, message });
@@ -434,6 +450,39 @@ export function App() {
     }
   };
 
+  const handlePrintImmediate = async () => {
+    if (pdfAction) return;
+    setShareMenuOpen(false);
+
+    let nativePrintTriggered = false;
+    const onBeforePrint = () => {
+      nativePrintTriggered = true;
+    };
+    window.addEventListener('beforeprint', onBeforePrint, { once: true });
+    try {
+      window.print();
+    } catch {
+      // Blocked by iframe sandbox
+    }
+    window.removeEventListener('beforeprint', onBeforePrint);
+
+    if (nativePrintTriggered) {
+      return;
+    }
+
+    setPdfAction('print');
+    try {
+      await printReportPdf(form);
+    } catch {
+      showFeedback(
+        'error',
+        'Não foi possível abrir o documento para impressão. Tente novamente.'
+      );
+    } finally {
+      setPdfAction(null);
+    }
+  };
+
   const handleShareWhatsApp = async () => {
     if (pdfAction) return;
     setShareMenuOpen(false);
@@ -508,11 +557,6 @@ export function App() {
     setIsHistoryOpen(true);
   };
 
-  const handlePrint = () => {
-    if (!validateRequiredFields()) return;
-    window.print();
-  };
-
   const handleSaveReport = async (forceCreateNew = false) => {
     if (!validateRequiredFields()) return;
     setSaving(true);
@@ -524,6 +568,9 @@ export function App() {
     const method = shouldUpdate ? 'PUT' : 'POST';
 
     const { id: _id, numeroRegistro: _num, ...cleanPayload } = form;
+
+    let savedOk = false;
+    let savedNumeroRegistro: number | undefined;
 
     try {
       const response = await fetch(endpoint, {
@@ -554,7 +601,9 @@ export function App() {
         return;
       }
 
+      savedOk = true;
       const savedNum = result.report?.numero_registro;
+      savedNumeroRegistro = savedNum ?? form.numeroRegistro;
       const numLabel = savedNum ? ` #${savedNum}` : '';
 
       if (shouldUpdate) {
@@ -579,6 +628,13 @@ export function App() {
       showFeedback('error', 'Não foi possível conectar ao servidor para salvar o relatório.');
     } finally {
       setSaving(false);
+      if (!forceCreateNew) {
+        setPrintModal({
+          open: true,
+          savedOk,
+          numeroRegistro: savedNumeroRegistro,
+        });
+      }
     }
   };
 
@@ -702,7 +758,16 @@ export function App() {
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setIsPreviewOpen((prev) => !prev)}
+                onClick={() => {
+                  setIsPreviewOpen((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      setIsPreviewFullscreen(false);
+                      setManualZoom(0.7);
+                    }
+                    return next;
+                  });
+                }}
                 className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium border rounded-lg transition cursor-pointer ${
                   isPreviewOpen
                     ? 'bg-emerald-700 border-emerald-500 text-white'
@@ -743,15 +808,6 @@ export function App() {
                 </span>
               </button>
 
-              <button
-                type="button"
-                onClick={handlePrint}
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium bg-emerald-900 hover:bg-emerald-800 text-white border border-emerald-700 rounded-lg transition cursor-pointer"
-                title="Imprimir ou Salvar PDF"
-              >
-                <Printer className="w-4 h-4" />
-              </button>
-
               {confirmReset ? (
                 <div className="flex items-center gap-1 bg-red-950/90 border border-red-700 rounded-lg px-2 py-1">
                   <button
@@ -777,7 +833,7 @@ export function App() {
                   className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium bg-emerald-900 hover:bg-red-900/80 text-emerald-200 hover:text-white border border-emerald-700 rounded-lg transition cursor-pointer"
                   title="Limpar formulário"
                 >
-                  <RotateCcw className="w-4 h-4" />
+                  <BrushCleaning className="w-4 h-4" />
                 </button>
               )}
 
@@ -851,14 +907,16 @@ export function App() {
               <span className="text-xs font-medium text-slate-500">
                 {openCount} de {SECTION_KEYS.length} seções abertas
               </span>
-              <button
-                type="button"
-                onClick={() => setAllSections(!allSectionsOpen)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-lg shadow-2xs transition cursor-pointer"
-              >
-                <ChevronsUpDown className="w-3.5 h-3.5 text-emerald-700" />
-                <span>{allSectionsOpen ? 'Recolher todas' : 'Expandir todas'}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAllSections(!allSectionsOpen)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-900 bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 rounded-lg shadow-2xs transition cursor-pointer"
+                >
+                  <ChevronsUpDown className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>{allSectionsOpen ? 'Recolher todas' : 'Expandir todas'}</span>
+                </button>
+              </div>
             </div>
 
             <CollapsibleSection
@@ -888,7 +946,7 @@ export function App() {
               rightSlot={
                 <span
                   aria-label="Data automática"
-                  className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-[4px] bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900 whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-[4px] bg-white border border-emerald-200 text-xs font-semibold text-emerald-900 whitespace-nowrap"
                 >
                   <Calendar className="w-3.5 h-3.5 text-emerald-700" />
                   <span>{formatDateBR(form.dataTurno)}</span>
@@ -1072,17 +1130,20 @@ export function App() {
               icon={<Users className="w-5 h-5 text-emerald-700 shrink-0" />}
               isOpen={openSections.efetivo}
               onToggle={() => toggleSection('efetivo')}
-              summary={
-                (form.ausencias?.length ?? 0) > 0 ? (
-                  <span className="inline-flex items-center justify-center w-[124px] sm:w-[176px] h-10 px-2 rounded-[4px] text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
-                    Ausências: {form.ausencias?.length ?? 0}
+              summary={(() => {
+                const count = form.ausencias?.length ?? 0;
+                return (
+                  <span
+                    className={`inline-flex items-center justify-center w-[100px] h-10 px-2 rounded-[4px] text-xs font-semibold border whitespace-nowrap ${
+                      count > 0
+                        ? 'bg-amber-100 text-amber-800 border-amber-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {count} {count === 1 ? 'registro' : 'registros'}
                   </span>
-                ) : (
-                  <span className="inline-flex items-center justify-center w-[124px] sm:w-[176px] h-10 px-2 rounded-[4px] text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">
-                    Sem ausências
-                  </span>
-                )
-              }
+                );
+              })()}
             >
               <AbsenceListManager
                 items={form.ausencias ?? []}
@@ -1101,18 +1162,20 @@ export function App() {
               icon={<ClipboardCheck className="w-5 h-5 text-emerald-700 shrink-0" />}
               isOpen={openSections.pts}
               onToggle={() => toggleSection('pts')}
-              summary={
-                (form.ptsLista?.length ?? 0) > 0 ? (
-                  <span className="inline-flex items-center justify-center w-[124px] sm:w-[176px] h-10 px-2 rounded-[4px] text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
-                    {form.ptsLista?.length ?? 0}{' '}
-                    {(form.ptsLista?.length ?? 0) === 1 ? 'PT' : 'PTs'}
+              summary={(() => {
+                const count = form.ptsLista?.length ?? 0;
+                return (
+                  <span
+                    className={`inline-flex items-center justify-center w-[100px] h-10 px-2 rounded-[4px] text-xs font-semibold border whitespace-nowrap ${
+                      count > 0
+                        ? 'bg-amber-100 text-amber-800 border-amber-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {count} {count === 1 ? 'registro' : 'registros'}
                   </span>
-                ) : (
-                  <span className="inline-flex items-center justify-center w-[124px] sm:w-[176px] h-10 px-2 rounded-[4px] text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">
-                    Nenhuma PT
-                  </span>
-                )
-              }
+                );
+              })()}
             >
               <WorkPermitListManager
                 items={form.ptsLista ?? []}
@@ -1132,17 +1195,20 @@ export function App() {
               icon={<ShieldAlert className="w-5 h-5 text-amber-600 shrink-0" />}
               isOpen={openSections.seguranca}
               onToggle={() => toggleSection('seguranca')}
-              summary={
-                (form.vazamentosLista?.length ?? 0) > 0 ? (
-                  <span className="inline-flex items-center justify-center w-[124px] sm:w-[176px] h-10 px-2 rounded-[4px] text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
-                    Vazamento ({form.vazamentosLista?.length ?? 0})
+              summary={(() => {
+                const count = form.vazamentosLista?.length ?? 0;
+                return (
+                  <span
+                    className={`inline-flex items-center justify-center w-[100px] h-10 px-2 rounded-[4px] text-xs font-semibold border whitespace-nowrap ${
+                      count > 0
+                        ? 'bg-amber-100 text-amber-800 border-amber-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {count} {count === 1 ? 'registro' : 'registros'}
                   </span>
-                ) : (
-                  <span className="inline-flex items-center justify-center w-[124px] sm:w-[176px] h-10 px-2 rounded-[4px] text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
-                    Sem vazamento
-                  </span>
-                )
-              }
+                );
+              })()}
             >
               <JetLeakListManager
                 items={form.vazamentosLista ?? []}
@@ -1180,23 +1246,15 @@ export function App() {
                   form.frotasForaServico.length +
                   form.frotasHibernacao.length +
                   form.frotasLiberadas.length;
-                if (totalFrotas === 0) {
-                  return (
-                    <span className="inline-flex items-center justify-center w-[124px] sm:w-[176px] h-10 px-2 rounded-[4px] text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
-                      0 registros
-                    </span>
-                  );
-                }
                 return (
-                  <span className="inline-flex items-center justify-center w-[124px] sm:w-[176px] h-10 px-2 rounded-[4px] text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">
-                    <span className="sm:hidden">
-                      {totalFrotas} {totalFrotas === 1 ? 'registro' : 'registros'}
-                    </span>
-                    <span className="hidden sm:inline">
-                      Fora: {form.frotasForaServico.length} • Hib.:{' '}
-                      {form.frotasHibernacao.length} • Lib.:{' '}
-                      {form.frotasLiberadas.length}
-                    </span>
+                  <span
+                    className={`inline-flex items-center justify-center w-[100px] h-10 px-2 rounded-[4px] text-xs font-semibold border whitespace-nowrap ${
+                      totalFrotas > 0
+                        ? 'bg-amber-100 text-amber-800 border-amber-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {totalFrotas} {totalFrotas === 1 ? 'registro' : 'registros'}
                   </span>
                 );
               })()}
@@ -1285,21 +1343,22 @@ export function App() {
               onToggle={() => toggleSection('ocorrencias')}
               required
               hasError={section6HasError}
-              summary={
-                form.observacoesExtra.trim() ? (
-                  <span className="inline-flex items-center justify-center w-[124px] sm:w-[176px] h-10 px-2 rounded-[4px] text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">
-                    Preenchida
+              summary={(() => {
+                const count = form.observacoesExtra.trim() ? 1 : 0;
+                return (
+                  <span
+                    className={`inline-flex items-center justify-center w-[100px] h-10 px-2 rounded-[4px] text-xs font-semibold border whitespace-nowrap ${
+                      count > 0
+                        ? 'bg-amber-100 text-amber-800 border-amber-200'
+                        : section6HasError
+                          ? 'bg-red-100 text-red-800 border-red-200'
+                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {count} {count === 1 ? 'registro' : 'registros'}
                   </span>
-                ) : section6HasError ? (
-                  <span className="inline-flex items-center justify-center w-[124px] sm:w-[176px] h-10 px-2 rounded-[4px] text-xs font-semibold bg-red-100 text-red-800 border border-red-200 whitespace-nowrap">
-                    Obrigatório
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center justify-center w-[124px] sm:w-[176px] h-10 px-2 rounded-[4px] text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
-                    Obrigatório
-                  </span>
-                )
-              }
+                );
+              })()}
             >
               <div>
                 <textarea
@@ -1330,20 +1389,6 @@ export function App() {
           </div>
         </main>
 
-        {!isPreviewOpen && (
-          <button
-            type="button"
-            onClick={() => setIsPreviewOpen(true)}
-            aria-label="Abrir pré-visualização"
-            className="no-print hidden md:flex fixed right-0 top-1/2 -translate-y-1/2 z-30 items-center gap-1.5 pl-2.5 pr-2 py-3 rounded-l-xl bg-emerald-950 hover:bg-emerald-900 text-white border border-r-0 border-emerald-800 shadow-lg transition cursor-pointer"
-          >
-            <ChevronLeft className="w-4 h-4 text-amber-400" />
-            <span className="[writing-mode:vertical-rl] rotate-180 text-xs font-semibold tracking-wide uppercase">
-              Prévia
-            </span>
-          </button>
-        )}
-
         <div
           aria-hidden={!isPreviewOpen}
           className={`fixed inset-0 z-40 transition-opacity duration-200 ${
@@ -1356,7 +1401,7 @@ export function App() {
             onClick={() => {
               setIsPreviewOpen(false);
               setIsPreviewFullscreen(false);
-              setManualZoom(null);
+              setManualZoom(0.7);
               setShareMenuOpen(false);
             }}
             className="absolute inset-0 bg-slate-950/35 backdrop-blur-[1px]"
@@ -1367,7 +1412,7 @@ export function App() {
             aria-modal="true"
             aria-label="Pré-visualização do relatório"
             className={`fixed top-0 right-0 z-50 h-full w-full bg-white text-slate-900 border-l border-slate-200 shadow-2xl flex flex-col transition-all duration-300 ease-out ${
-              isPreviewFullscreen ? 'max-w-none' : 'max-w-xl'
+              isPreviewFullscreen ? 'max-w-none' : 'max-w-[610px]'
             } ${isPreviewOpen ? 'translate-x-0' : 'translate-x-full'}`}
           >
             <div className="px-4 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
@@ -1399,7 +1444,7 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setManualZoom(null)}
-                    title="Ajustar à largura"
+                    title="Ajustar à página"
                     className="px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:text-emerald-800 tabular-nums cursor-pointer"
                   >
                     {Math.round(previewScale * 100)}%
@@ -1422,8 +1467,11 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    setIsPreviewFullscreen((prev) => !prev);
-                    setManualZoom(null);
+                    setIsPreviewFullscreen((prev) => {
+                      const next = !prev;
+                      setManualZoom(next ? 1 : 0.7);
+                      return next;
+                    });
                   }}
                   aria-label={
                     isPreviewFullscreen
@@ -1456,7 +1504,7 @@ export function App() {
                   onClick={() => {
                     setIsPreviewOpen(false);
                     setIsPreviewFullscreen(false);
-                    setManualZoom(null);
+                    setManualZoom(0.7);
                     setShareMenuOpen(false);
                   }}
                   aria-label="Fechar pré-visualização"
@@ -1469,7 +1517,7 @@ export function App() {
 
             <div
               ref={previewContainerRef}
-              className="flex-1 p-3 sm:p-5 overflow-auto bg-slate-200/75 flex flex-col"
+              className="flex-1 p-3 sm:p-4 overflow-auto bg-slate-200/75 flex flex-col"
             >
               <div
                 className="mx-auto my-auto shrink-0 relative"
@@ -1486,8 +1534,20 @@ export function App() {
                     transform: `scale(${previewScale})`,
                     transformOrigin: 'top left',
                   }}
-                  className="bg-white shadow-md ring-1 ring-slate-300/80 rounded-[4px] flex flex-col justify-between overflow-hidden"
+                  className="relative bg-white shadow-md ring-1 ring-slate-300/80 rounded-[2px] flex flex-col justify-between overflow-hidden"
                 >
+                  {previewSheetHeight > 1130 && (
+                    <div
+                      aria-hidden="true"
+                      style={{ top: '1123px' }}
+                      className="absolute inset-x-0 z-10 border-t-2 border-dashed border-amber-500/80 pointer-events-none"
+                    >
+                      <span className="absolute right-4 -top-3 bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold px-2 py-0.5 rounded-[4px]">
+                        Quebra de página (Pág. 2)
+                      </span>
+                    </div>
+                  )}
+
                   <div className="shrink-0 select-none pointer-events-none">
                     <div className="relative w-full">
                       <div className="relative w-full aspect-[896/48] overflow-hidden">
@@ -1498,44 +1558,56 @@ export function App() {
                         />
                         <div className="absolute inset-y-0 left-0 w-[31%] bg-white" />
                       </div>
-                      <div className="absolute left-12 top-1.5">
+                      <div className="absolute left-[45px] top-[18px]">
                         <img
                           src="/assets/vibra-logo.png"
                           alt="Vibra Energia"
-                          className="h-9 w-auto object-contain block"
+                          className="h-[32px] w-auto object-contain block"
                         />
                       </div>
                     </div>
-                    <div className="mx-12 mt-2.5 border-b border-emerald-900/25" />
+                    <div className="mx-[45px] mt-[14px] border-b border-emerald-900/25" />
                   </div>
 
-                  <div className="flex-1 px-12 pt-5 pb-8">
-                    <h3 className="text-center font-bold text-[15px] tracking-wide uppercase text-slate-900 mb-5">
+                  <div className="flex-1 px-[45px] pt-[14px] pb-[12px]">
+                    <h3 className="text-center font-bold text-[15px] tracking-wide uppercase text-slate-900 mb-3.5">
                       LIVRO DE OCORRÊNCIA DIGITAL — RELATÓRIO DE TURNO
                     </h3>
-                    <pre className="whitespace-pre-wrap font-mono-report text-[13.5px] leading-[1.6] text-slate-800">
-                      {formattedOutput}
-                    </pre>
+                    <ReportSheetBody form={form} />
                   </div>
 
-                  <div className="relative w-full aspect-[896/90] overflow-hidden shrink-0 select-none pointer-events-none">
-                    <img
-                      src="/assets/aistudio/papel_timbrado_vibra_3711311a.jpeg"
-                      alt="Rodapé Papel Timbrado Vibra"
-                      className="absolute bottom-0 left-0 w-full h-auto max-w-none block"
-                    />
+                  <div className="shrink-0 select-none pointer-events-none">
+                    <div className="mx-[45px] pt-1.5 pb-2 border-t border-emerald-900/25 flex items-center justify-between gap-2">
+                      {form.numeroRegistro ? (
+                        <p className="text-[9.5px] font-semibold uppercase tracking-wider text-emerald-900">
+                          Registro #{form.numeroRegistro}
+                        </p>
+                      ) : (
+                        <span />
+                      )}
+                      <p className="text-[9.5px] text-slate-500 whitespace-nowrap">
+                        Gerado em {new Date().toLocaleString('pt-BR')}
+                      </p>
+                    </div>
+                    <div className="relative w-full aspect-[896/60] overflow-hidden">
+                      <img
+                        src="/assets/aistudio/papel_timbrado_vibra_3711311a.jpeg"
+                        alt="Rodapé Papel Timbrado Vibra"
+                        className="absolute bottom-0 left-0 w-full h-auto max-w-none block"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
 
             <div className="p-4 bg-white border-t border-slate-200 shrink-0">
-              <div className="grid grid-cols-2 gap-2.5 max-w-xl mx-auto">
+              <div className="grid grid-cols-3 gap-2.5 max-w-2xl mx-auto">
                 <button
                   type="button"
                   disabled={Boolean(pdfAction)}
                   onClick={() => void handleDownloadPdf()}
-                  className={`py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-xs disabled:opacity-70 disabled:cursor-wait ${
+                  className={`py-3 px-3 sm:px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-xs disabled:opacity-70 disabled:cursor-wait ${
                     pdfSavedDone
                       ? 'bg-emerald-700 text-white'
                       : 'bg-emerald-950 hover:bg-emerald-900 text-white'
@@ -1555,6 +1627,25 @@ export function App() {
                     <>
                       <Download className="w-4 h-4 shrink-0" />
                       <span>Salvar PDF</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={Boolean(pdfAction)}
+                  onClick={() => void handlePrintImmediate()}
+                  className="py-3 px-3 sm:px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-xs bg-white hover:bg-emerald-50 text-emerald-950 border border-slate-300 hover:border-emerald-400 disabled:opacity-70 disabled:cursor-wait"
+                >
+                  {pdfAction === 'print' ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0 text-emerald-800" />
+                      <span>Abrindo...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Printer className="w-4 h-4 shrink-0 text-emerald-800" />
+                      <span>Imprimir</span>
                     </>
                   )}
                 </button>
@@ -1681,6 +1772,132 @@ export function App() {
         onLoadAsNew={handleLoadAsNewBase}
         onLoadFleetsOnly={handleLoadFleetsOnly}
       />
+
+      {printModal.open && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Modal de impressão do relatório"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[1px]"
+        >
+          <div
+            onClick={() => setPrintModal((prev) => ({ ...prev, open: false }))}
+            className="absolute inset-0"
+          />
+          <div className="relative w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 bg-emerald-950 text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-emerald-900 border border-emerald-700 flex items-center justify-center shrink-0">
+                  <Printer className="w-4 h-4 text-amber-400" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold leading-tight truncate">
+                    Impressão do Relatório
+                  </h2>
+                  <p className="text-xs text-emerald-200 truncate mt-0.5">
+                    {formatDateBR(form.dataTurno)} • {form.turno || 'Turno'}
+                    {form.editor?.trim() ? ` • ${form.editor.trim()}` : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPrintModal((prev) => ({ ...prev, open: false }))}
+                aria-label="Fechar modal de impressão"
+                className="p-1.5 rounded-lg text-emerald-200 hover:text-white hover:bg-emerald-900 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              {printModal.savedOk ? (
+                <div className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950">
+                  <Check className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                  <span>
+                    Registro
+                    {printModal.numeroRegistro ? ` #${printModal.numeroRegistro}` : ''}{' '}
+                    concluído e salvo com sucesso. Escolha abaixo como deseja imprimir ou exportar.
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-start gap-2.5 px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950">
+                  <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <span>
+                    Não foi possível gravar no servidor agora, mas o relatório está pronto para impressão ou exportação em PDF.
+                  </span>
+                </div>
+              )}
+
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  disabled={Boolean(pdfAction)}
+                  onClick={() => void handlePrintImmediate()}
+                  className="w-full py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-xs bg-emerald-950 hover:bg-emerald-900 text-white disabled:opacity-70 disabled:cursor-wait"
+                >
+                  {pdfAction === 'print' ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      <span>Abrindo impressão...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Printer className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>Imprimir agora</span>
+                    </>
+                  )}
+                </button>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={Boolean(pdfAction)}
+                    onClick={() => void handleDownloadPdf()}
+                    className="py-2.5 px-3 rounded-xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition cursor-pointer bg-amber-400 hover:bg-amber-300 text-emerald-950 disabled:opacity-70 disabled:cursor-wait"
+                  >
+                    {pdfAction === 'save' ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                        <span>Gerando...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="w-4 h-4 shrink-0" />
+                        <span>Salvar PDF</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrintModal((prev) => ({ ...prev, open: false }));
+                      setIsPreviewFullscreen(false);
+                      setManualZoom(0.7);
+                      setIsPreviewOpen(true);
+                    }}
+                    className="py-2.5 px-3 rounded-xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition cursor-pointer bg-white hover:bg-slate-50 text-slate-800 border border-slate-300"
+                  >
+                    <Eye className="w-4 h-4 text-emerald-800 shrink-0" />
+                    <span>Pré-visualizar</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="pt-1 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setPrintModal((prev) => ({ ...prev, open: false }))}
+                  className="px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

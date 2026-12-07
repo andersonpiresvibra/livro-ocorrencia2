@@ -321,139 +321,220 @@ export const FleetListManager: React.FC<FleetListManagerProps> = ({
             <tbody className="bg-white divide-y divide-slate-200">
               {items.map((item) => {
                 if (editingId === item.id) {
+                  const isSaveDisabled = useDateRange
+                    ? !editPrefixo.trim() || !editDataInicial.trim() || editPeriod.isInvalid
+                    : !editPrefixo.trim() || !editMotivo.trim();
+
                   return (
                     <tr key={item.id}>
-                      <td colSpan={useDateRange ? 6 : showObservations ? 6 : 5} className="p-3">
-                        <div className="space-y-2">
-                          <div className="flex flex-col sm:flex-row sm:items-start gap-2">
-                            <input
-                              type="text"
-                              value={editPrefixo}
-                              maxLength={prefixMask ? 8 : undefined}
-                              onChange={(e) => setEditPrefixo(formatPrefixValue(e.target.value))}
-                              placeholder={prefixMask ? prefixPlaceholder : 'Frota nº'}
-                              className={`w-full px-2.5 py-1.5 text-xs font-mono-report font-semibold border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
-                                prefixMask ? 'sm:w-32 uppercase' : 'sm:w-24'
-                              }`}
-                            />
-                            {useDateRange ? (
-                              <>
-                                <input
-                                  type="date"
-                                  value={editDataInicial}
-                                  onChange={(e) => setEditDataInicial(e.target.value)}
-                                  aria-label="Data Inicial"
-                                  className="w-full sm:w-auto px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                                />
-                                <input
-                                  type="date"
-                                  value={editDataFim}
-                                  min={editDataInicial || undefined}
-                                  onChange={(e) => setEditDataFim(e.target.value)}
-                                  aria-label="Data Fim"
-                                  className="w-full sm:w-auto px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                                />
-                              </>
-                            ) : reasonOptions.length > 0 ? (
-                              <select
-                                value={editMotivo}
-                                onChange={(e) => setEditMotivo(e.target.value)}
-                                className="w-full sm:w-auto px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                              >
-                                <option value="">Selecione</option>
-                                {reasonOptions.map((opt) => (
-                                  <option key={opt} value={opt}>
-                                    {opt}
-                                  </option>
-                                ))}
-                                {editMotivo && !reasonOptions.includes(editMotivo) && (
-                                  <option value={editMotivo}>{editMotivo}</option>
-                                )}
-                              </select>
-                            ) : (
+                      <td
+                        colSpan={useDateRange ? 6 : showObservations ? 6 : 5}
+                        className="p-3.5 bg-emerald-50/45 border-y border-emerald-200"
+                      >
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                            <div className="sm:col-span-3 min-w-0">
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                Frota nº
+                              </label>
                               <input
                                 type="text"
-                                value={editMotivo}
-                                onChange={(e) => setEditMotivo(e.target.value)}
-                                placeholder={reasonLabel}
-                                className="w-full sm:w-36 px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                              />
-                            )}
-                            <textarea
-                              rows={
-                                descriptionMaxLength
-                                  ? 1
-                                  : Math.max(1, editDescricao.split('\n').length)
-                              }
-                              value={editDescricao}
-                              maxLength={descriptionMaxLength}
-                              onChange={(e) =>
-                                setEditDescricao(
-                                  descriptionMaxLength
-                                    ? e.target.value
-                                        .replace(/[\r\n]+/g, '')
-                                        .slice(0, descriptionMaxLength)
-                                    : e.target.value
-                                )
-                              }
-                              placeholder={descriptionPlaceholder ? descriptionLabel : undefined}
-                              className={`block py-1.5 text-xs leading-4 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none ${
-                                descriptionMaxLength
-                                  ? 'w-[126px] max-w-full px-2.5 overflow-hidden whitespace-nowrap shrink-0'
-                                  : 'flex-1 w-full px-2.5 [field-sizing:content]'
-                              }`}
-                            />
-                            {showObservations && (
-                              <textarea
-                                rows={Math.max(1, editObservacoes.split('\n').length)}
-                                value={editObservacoes}
-                                onChange={(e) => setEditObservacoes(e.target.value)}
-                                placeholder="Observação"
-                                className="block flex-1 w-full px-2.5 py-1.5 text-xs leading-4 border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 resize-none [field-sizing:content]"
-                              />
-                            )}
-                            {useDateRange ? (
-                              <input
-                                type="text"
-                                readOnly
-                                value={editPeriod.label || '—'}
-                                aria-label="Período"
-                                className={`w-full sm:w-28 px-2.5 py-1.5 text-xs border rounded-md bg-slate-100 focus:outline-none ${
-                                  editPeriod.isInvalid
-                                    ? 'border-red-300 text-red-600 font-medium'
-                                    : 'border-slate-200 text-slate-700 font-medium'
+                                value={editPrefixo}
+                                maxLength={prefixMask ? 8 : undefined}
+                                onChange={(e) => setEditPrefixo(formatPrefixValue(e.target.value))}
+                                placeholder={prefixMask ? prefixPlaceholder : 'Frota nº'}
+                                className={`w-full px-2.5 py-1.5 text-xs font-mono-report font-semibold border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
+                                  prefixMask ? 'uppercase' : ''
                                 }`}
                               />
+                            </div>
+
+                            {useDateRange ? (
+                              <>
+                                <div className="sm:col-span-3 min-w-0">
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    Data Inicial
+                                  </label>
+                                  <input
+                                    type="date"
+                                    value={editDataInicial}
+                                    onChange={(e) => {
+                                      const nextStart = e.target.value;
+                                      setEditDataInicial(nextStart);
+                                      if (editDataFim && nextStart && editDataFim < nextStart) {
+                                        setEditDataFim('');
+                                      }
+                                    }}
+                                    aria-label="Data Inicial"
+                                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                  />
+                                </div>
+                                <div className="sm:col-span-3 min-w-0">
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    Data Fim
+                                  </label>
+                                  <input
+                                    type="date"
+                                    value={editDataFim}
+                                    min={editDataInicial || undefined}
+                                    onChange={(e) => setEditDataFim(e.target.value)}
+                                    aria-label="Data Fim"
+                                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                  />
+                                </div>
+                                <div className="sm:col-span-3 min-w-0">
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    Período
+                                  </label>
+                                  <input
+                                    type="text"
+                                    readOnly
+                                    value={editPeriod.label || '—'}
+                                    aria-label="Período"
+                                    className={`w-full px-2.5 py-1.5 text-xs border rounded-lg bg-slate-100 focus:outline-none ${
+                                      editPeriod.isInvalid
+                                        ? 'border-red-300 text-red-600 font-medium'
+                                        : 'border-slate-200 text-slate-700 font-medium'
+                                    }`}
+                                  />
+                                </div>
+                              </>
                             ) : (
-                              <input
-                                type="time"
-                                value={editHoraRegistro}
-                                onChange={(e) => setEditHoraRegistro(e.target.value)}
-                                aria-label="HR. REG."
-                                className="w-full sm:w-28 px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
-                              />
+                              <>
+                                <div
+                                  className={
+                                    showObservations ? 'sm:col-span-3 min-w-0' : 'sm:col-span-6 min-w-0'
+                                  }
+                                >
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    {reasonLabel}
+                                  </label>
+                                  {reasonOptions.length > 0 ? (
+                                    <div className="relative">
+                                      <select
+                                        value={editMotivo}
+                                        onChange={(e) => setEditMotivo(e.target.value)}
+                                        className="w-full appearance-none pl-2.5 pr-7 py-1.5 text-xs font-medium border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 cursor-pointer"
+                                      >
+                                        <option value="">Selecione</option>
+                                        {reasonOptions.map((opt) => (
+                                          <option key={opt} value={opt}>
+                                            {opt}
+                                          </option>
+                                        ))}
+                                        {editMotivo && !reasonOptions.includes(editMotivo) && (
+                                          <option value={editMotivo}>{editMotivo}</option>
+                                        )}
+                                      </select>
+                                      <ChevronDown className="w-3.5 h-3.5 text-slate-500 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+                                    </div>
+                                  ) : (
+                                    <input
+                                      type="text"
+                                      value={editMotivo}
+                                      onChange={(e) => setEditMotivo(e.target.value)}
+                                      placeholder={reasonLabel}
+                                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                    />
+                                  )}
+                                </div>
+
+                                {showObservations && (
+                                  <div className="sm:col-span-3 min-w-0">
+                                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                      {descriptionLabel}
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={editDescricao}
+                                      maxLength={descriptionMaxLength}
+                                      onChange={(e) =>
+                                        setEditDescricao(
+                                          descriptionMaxLength
+                                            ? e.target.value
+                                                .replace(/[\r\n]+/g, '')
+                                                .slice(0, descriptionMaxLength)
+                                            : e.target.value
+                                        )
+                                      }
+                                      placeholder={descriptionPlaceholder || descriptionLabel}
+                                      className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                    />
+                                  </div>
+                                )}
+
+                                <div className="sm:col-span-3 min-w-0">
+                                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                    HR. REG.
+                                  </label>
+                                  <input
+                                    type="time"
+                                    value={editHoraRegistro}
+                                    onChange={(e) => setEditHoraRegistro(e.target.value)}
+                                    aria-label="HR. REG."
+                                    className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                                  />
+                                </div>
+                              </>
                             )}
                           </div>
 
-                          <div className="flex items-center justify-end gap-1">
-                            <button
-                              type="button"
-                              onClick={() => saveEdit(item.id)}
-                              disabled={useDateRange && editPeriod.isInvalid}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 disabled:cursor-not-allowed rounded transition cursor-pointer"
-                              title="Salvar edição"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                              Salvar
-                            </button>
+                          {showObservations ? (
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                Observação
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={editObservacoes}
+                                onChange={(e) => setEditObservacoes(e.target.value)}
+                                placeholder="Observação"
+                                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                              />
+                            </div>
+                          ) : (
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                {descriptionLabel}
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={editDescricao}
+                                maxLength={descriptionMaxLength}
+                                onChange={(e) =>
+                                  setEditDescricao(
+                                    descriptionMaxLength
+                                      ? e.target.value
+                                          .replace(/[\r\n]+/g, '')
+                                          .slice(0, descriptionMaxLength)
+                                      : e.target.value
+                                  )
+                                }
+                                placeholder={descriptionPlaceholder || descriptionLabel}
+                                className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                              />
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-end gap-2">
                             <button
                               type="button"
                               onClick={() => setEditingId(null)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-200 rounded transition cursor-pointer"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition cursor-pointer"
                               title="Cancelar"
                             >
                               <X className="w-3.5 h-3.5" />
                               Cancelar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => saveEdit(item.id)}
+                              disabled={isSaveDisabled}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition cursor-pointer"
+                              title="Salvar edição"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              Salvar
                             </button>
                           </div>
                         </div>

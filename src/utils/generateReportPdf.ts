@@ -2,10 +2,7 @@ import { jsPDF } from 'jspdf';
 import { ShiftReportForm } from '../types/report';
 import {
   calculateDateRangePeriod,
-  formatAbsenceReason,
   formatDateBR,
-  formatJetLeakDetails,
-  formatWorkPermitDetails,
   generateFormattedReport,
   getJetLeakLocationDetailLabel,
   parseShiftPeriod,
@@ -16,10 +13,10 @@ const LOGO_SRC = '/assets/vibra-logo.png';
 
 const A4_WIDTH_MM = 210;
 const A4_HEIGHT_MM = 297;
-const MARGIN_X_MM = 18;
+const MARGIN_X_MM = 12;
 const CONTENT_WIDTH_MM = A4_WIDTH_MM - MARGIN_X_MM * 2;
-const CONTENT_START_Y_MM = 22;
-const CONTENT_MAX_Y_MM = 270;
+const CONTENT_START_Y_MM = 21.2;
+const CONTENT_MAX_Y_MM = 273.5;
 
 let cachedLetterheadDataUrl: string | null = null;
 
@@ -67,14 +64,14 @@ async function getA4LetterheadDataUrl(): Promise<string | null> {
     // Proportional Vibra logo aligned horizontally with the top green stripe
     const marginX = Math.round((MARGIN_X_MM / A4_WIDTH_MM) * canvasWidth);
     if (logoImg && logoImg.naturalHeight > 0) {
-      const logoY = Math.round((2 / A4_HEIGHT_MM) * canvasHeight);
-      const logoH = Math.round((9.5 / A4_HEIGHT_MM) * canvasHeight);
+      const logoY = Math.round((4.8 / A4_HEIGHT_MM) * canvasHeight);
+      const logoH = Math.round((8.5 / A4_HEIGHT_MM) * canvasHeight);
       const logoW = Math.round((logoImg.naturalWidth / logoImg.naturalHeight) * logoH);
       ctx.drawImage(logoImg, marginX, logoY, logoW, logoH);
     }
 
     // Dividing line beneath both letterhead arts
-    const dividerY = Math.round((14.5 / A4_HEIGHT_MM) * canvasHeight);
+    const dividerY = Math.round((15.2 / A4_HEIGHT_MM) * canvasHeight);
     ctx.strokeStyle = 'rgba(6, 78, 59, 0.25)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -82,8 +79,8 @@ async function getA4LetterheadDataUrl(): Promise<string | null> {
     ctx.lineTo(canvasWidth - marginX, dividerY);
     ctx.stroke();
 
-    // Bottom letterhead footer (~7.5% of source height) pinned to bottom at exact 1:1 aspect ratio
-    const footerSrcH = Math.round(srcH * (90 / 1200));
+    // Bottom letterhead green stripe only (~60/1200 of source height) pinned to bottom edge
+    const footerSrcH = Math.round(srcH * (60 / 1200));
     const footerSrcY = srcH - footerSrcH;
     const footerDestH = Math.round((footerSrcH / srcW) * canvasWidth);
     ctx.drawImage(
@@ -119,7 +116,14 @@ function buildPdfFilename(form: ShiftReportForm): string {
   return `Relatorio-Turno-${datePart}-${shiftRaw || 'TURNO'}${regPart}.pdf`;
 }
 
-export async function generateReportPdfFile(form: ShiftReportForm): Promise<{
+export function warmReportPdfAssets(): void {
+  void getA4LetterheadDataUrl().catch(() => undefined);
+}
+
+export async function generateReportPdfFile(
+  form: ShiftReportForm,
+  options?: { autoPrint?: boolean }
+): Promise<{
   file: File;
   blob: Blob;
   filename: string;
@@ -138,6 +142,8 @@ export async function generateReportPdfFile(form: ShiftReportForm): Promise<{
     }
   };
 
+  const generatedAt = new Date().toLocaleString('pt-BR');
+
   paintPageBackground();
   let y = CONTENT_START_Y_MM;
 
@@ -149,31 +155,9 @@ export async function generateReportPdfFile(form: ShiftReportForm): Promise<{
     }
   };
 
-  // Top metadata header row
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(6, 78, 59); // emerald-900
-  const subtitle = `REGISTRO OFICIAL DE PASSAGEM DE TURNO${
-    form.numeroRegistro ? ` • REGISTRO #${form.numeroRegistro}` : ''
-  }`;
-  doc.text(subtitle, MARGIN_X_MM, y);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(100, 116, 139); // slate-500
-  doc.text(`Gerado em ${new Date().toLocaleString('pt-BR')}`, A4_WIDTH_MM - MARGIN_X_MM, y, {
-    align: 'right',
-  });
-
-  y += 2.8;
-  doc.setDrawColor(16, 85, 62);
-  doc.setLineWidth(0.35);
-  doc.line(MARGIN_X_MM, y, A4_WIDTH_MM - MARGIN_X_MM, y);
-  y += 8;
-
   // Main document title
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12.5);
+  doc.setFontSize(11.5);
   doc.setTextColor(15, 23, 42); // slate-900
   doc.text(
     'LIVRO DE OCORRÊNCIA DIGITAL — RELATÓRIO DE TURNO',
@@ -181,317 +165,609 @@ export async function generateReportPdfFile(form: ShiftReportForm): Promise<{
     y,
     { align: 'center' }
   );
-  y += 9;
+  y += 6;
 
-  const LINE_HEIGHT = 5.4;
+  const LINE_HEIGHT = 4.2;
 
-  const addLabeledField = (label: string, value: string) => {
-    const cleanValue = value.trim() || 'Não informado';
+  const parsed = parseShiftPeriod(form.periodo);
+  const dataFormatada = formatDateBR(form.dataTurno) || 'Não informada';
+  const turnoName = (form.turno || parsed.turno || '').trim() || 'Não informado';
+  const horarioTurno = (form.horarioTurno || parsed.horarioTurno || '').trim() || '—';
+  const supervisao = (form.supervisao || '').trim() || '—';
+  const liderTurnoLt = (form.editorLt || '').trim() || '—';
+  const editor = (form.editor || '').trim() || '—';
+
+  // 1) 3-column metadata band (clean horizontal rules, no outer box)
+  const colGap = 4.5;
+  const boxPadX = 2.6;
+  const boxPadY = 2.2;
+  const innerWidth = CONTENT_WIDTH_MM - boxPadX * 2;
+  const colWidth = (innerWidth - colGap * 2) / 3;
+  const columns: Array<Array<{ label: string; value: string }>> = [
+    [
+      { label: 'DATA:', value: dataFormatada },
+      { label: 'TURNO:', value: turnoName },
+    ],
+    [
+      { label: 'Supervisores:', value: supervisao },
+      { label: 'LT Respo.:', value: liderTurnoLt },
+    ],
+    [
+      { label: 'Editor:', value: editor },
+      { label: 'Horário:', value: horarioTurno },
+    ],
+  ];
+
+  const measureColumnField = (maxWidth: number, label: string, value: string): number => {
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.setTextColor(15, 23, 42);
-    const labelWithSpace = `${label} `;
-    const labelWidth = doc.getTextWidth(labelWithSpace);
-
-    const firstLineMaxWidth = CONTENT_WIDTH_MM - labelWidth;
+    doc.setFontSize(8.4);
+    const labelWidth = doc.getTextWidth(`${label} `);
+    const firstLineMax = maxWidth - labelWidth;
     doc.setFont('helvetica', 'normal');
-    doc.setTextColor(30, 41, 59);
+    if (firstLineMax > 12) {
+      const firstWrapped = doc.splitTextToSize(value, firstLineMax) as string[];
+      if (firstWrapped.length === 1) {
+        return LINE_HEIGHT;
+      }
+    }
+    const wrappedAll = doc.splitTextToSize(value, maxWidth) as string[];
+    return LINE_HEIGHT * (1 + wrappedAll.length);
+  };
 
-    if (firstLineMaxWidth > 35) {
-      const wrappedFirst = doc.splitTextToSize(cleanValue, firstLineMaxWidth) as string[];
-      if (wrappedFirst.length === 1) {
-        ensureSpace(LINE_HEIGHT);
+  const drawColumnField = (
+    x: number,
+    startY: number,
+    maxWidth: number,
+    label: string,
+    value: string
+  ): number => {
+    let curY = startY;
+    const labelWithSpace = `${label} `;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.4);
+    const labelWidth = doc.getTextWidth(labelWithSpace);
+    const firstLineMax = maxWidth - labelWidth;
+
+    doc.setFont('helvetica', 'normal');
+    if (firstLineMax > 12) {
+      const firstWrapped = doc.splitTextToSize(value, firstLineMax) as string[];
+      if (firstWrapped.length === 1) {
         doc.setFont('helvetica', 'bold');
         doc.setTextColor(15, 23, 42);
-        doc.text(labelWithSpace, MARGIN_X_MM, y);
+        doc.text(labelWithSpace, x, curY);
         doc.setFont('helvetica', 'normal');
         doc.setTextColor(30, 41, 59);
-        doc.text(wrappedFirst[0], MARGIN_X_MM + labelWidth, y);
-        y += LINE_HEIGHT;
-        return;
+        doc.text(firstWrapped[0], x + labelWidth, curY);
+        return curY + LINE_HEIGHT;
       }
     }
 
-    const wrappedAll = doc.splitTextToSize(cleanValue, CONTENT_WIDTH_MM) as string[];
-    ensureSpace(LINE_HEIGHT * (wrappedAll.length + 1));
+    const wrappedAll = doc.splitTextToSize(value, maxWidth) as string[];
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(15, 23, 42);
-    doc.text(label, MARGIN_X_MM, y);
-    y += LINE_HEIGHT;
-
+    doc.text(label, x, curY);
+    curY += LINE_HEIGHT;
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(30, 41, 59);
     for (const line of wrappedAll) {
-      ensureSpace(LINE_HEIGHT);
-      doc.text(line, MARGIN_X_MM, y);
-      y += LINE_HEIGHT;
+      doc.text(line, x, curY);
+      curY += LINE_HEIGHT;
     }
+    return curY;
   };
 
-  const addSectionTitle = (title: string) => {
-    ensureSpace(LINE_HEIGHT * 2);
-    y += 3;
+  const colHeights = columns.map((fields) =>
+    fields.reduce((acc, f) => acc + measureColumnField(colWidth, f.label, f.value), 0)
+  );
+  const headerBoxHeight = Math.max(...colHeights) + boxPadY * 2 - 0.6;
+  ensureSpace(headerBoxHeight + 3.5);
+
+  doc.setFillColor(249, 250, 251);
+  doc.rect(MARGIN_X_MM, y, CONTENT_WIDTH_MM, headerBoxHeight, 'F');
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.25);
+  doc.line(MARGIN_X_MM, y, MARGIN_X_MM + CONTENT_WIDTH_MM, y);
+  doc.line(MARGIN_X_MM, y + headerBoxHeight, MARGIN_X_MM + CONTENT_WIDTH_MM, y + headerBoxHeight);
+
+  const boxTextStartY = y + boxPadY + 2.8;
+  columns.forEach((fields, colIdx) => {
+    const colX = MARGIN_X_MM + boxPadX + colIdx * (colWidth + colGap);
+    let colY = boxTextStartY;
+    for (const field of fields) {
+      colY = drawColumnField(colX, colY, colWidth, field.label, field.value);
+    }
+  });
+
+  y += headerBoxHeight + 3.4;
+
+  // Helpers for clean left-accented corporate sections & open horizontal-ruled tables
+  const drawSectionBar = (title: string) => {
+    const barH = 5.8;
+    ensureSpace(barH + 7);
+    doc.setFillColor(240, 253, 248); // soft emerald-50 tint
+    doc.rect(MARGIN_X_MM, y, CONTENT_WIDTH_MM, barH, 'F');
+    // Left accent stripe (emerald-700)
+    doc.setFillColor(4, 120, 87);
+    doc.rect(MARGIN_X_MM, y, 0.85, barH, 'F');
+    // Subtle bottom emerald hairline
+    doc.setDrawColor(167, 243, 208);
+    doc.setLineWidth(0.25);
+    doc.line(MARGIN_X_MM, y + barH, MARGIN_X_MM + CONTENT_WIDTH_MM, y + barH);
+
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    doc.setTextColor(6, 78, 59);
-    doc.text(title, MARGIN_X_MM, y);
-    y += LINE_HEIGHT;
+    doc.setFontSize(7.8);
+    doc.setTextColor(6, 78, 59); // emerald-950
+    doc.text(title.toUpperCase(), MARGIN_X_MM + 2.8, y + 3.95);
+
+    y += barH;
   };
 
-  const addParagraph = (text: string) => {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10);
-    doc.setTextColor(30, 41, 59);
-    const paragraphs = text.split('\n');
-    for (const para of paragraphs) {
-      const lines = doc.splitTextToSize(para || ' ', CONTENT_WIDTH_MM) as string[];
-      for (const line of lines) {
-        ensureSpace(LINE_HEIGHT);
-        doc.text(line, MARGIN_X_MM, y);
-        y += LINE_HEIGHT;
-      }
-    }
-  };
-
-  const addFleetList = (
-    items: ShiftReportForm['frotasForaServico'],
-    emptyMessage: string,
-    descLabel?: string,
-    statusLabel?: string
+  const drawSubSectionBar = (
+    title: string,
+    tone: 'amber' | 'sky' | 'emerald'
   ) => {
-    if (items.length === 0) {
-      addParagraph(`- ${emptyMessage}`);
+    const barH = 5.3;
+    ensureSpace(barH + 6);
+    doc.setFillColor(243, 246, 250); // soft slate-100 tint
+    doc.rect(MARGIN_X_MM, y, CONTENT_WIDTH_MM, barH, 'F');
+
+    const accentColor: [number, number, number] =
+      tone === 'amber'
+        ? [245, 158, 11]
+        : tone === 'emerald'
+          ? [5, 150, 105]
+          : [14, 165, 233];
+    doc.setFillColor(...accentColor);
+    doc.rect(MARGIN_X_MM, y, 0.65, barH, 'F');
+
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.22);
+    doc.line(MARGIN_X_MM, y + barH, MARGIN_X_MM + CONTENT_WIDTH_MM, y + barH);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(30, 41, 59);
+    doc.text(title, MARGIN_X_MM + 2.6, y + 3.6);
+
+    y += barH;
+  };
+
+  const drawEmptyRow = (message: string) => {
+    const rowH = 5.2;
+    ensureSpace(rowH);
+    doc.setDrawColor(241, 245, 249);
+    doc.setLineWidth(0.2);
+    doc.line(MARGIN_X_MM, y + rowH, MARGIN_X_MM + CONTENT_WIDTH_MM, y + rowH);
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(7.6);
+    doc.setTextColor(148, 163, 184);
+    doc.text(message, MARGIN_X_MM + 2.6, y + 3.5);
+    y += rowH;
+  };
+
+  const drawMessageRow = (message: string) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.0);
+    const lines = doc.splitTextToSize(message, CONTENT_WIDTH_MM - 5.2) as string[];
+    const rowH = Math.max(6.2, lines.length * 3.8 + 2.6);
+    ensureSpace(rowH);
+    doc.setDrawColor(241, 245, 249);
+    doc.setLineWidth(0.22);
+    doc.line(MARGIN_X_MM, y + rowH, MARGIN_X_MM + CONTENT_WIDTH_MM, y + rowH);
+    doc.setTextColor(30, 41, 59);
+    let textY = y + 3.9;
+    for (const line of lines) {
+      doc.text(line, MARGIN_X_MM + 2.6, textY);
+      textY += 3.8;
+    }
+    y += rowH;
+  };
+
+  interface PdfTableColumn {
+    header: string;
+    widthPct: number;
+    bold?: boolean;
+    mono?: boolean;
+  }
+
+  interface PdfTableCell {
+    text: string;
+    color?: [number, number, number];
+    bold?: boolean;
+  }
+
+  interface PdfTableRow {
+    cells: PdfTableCell[];
+    note?: string;
+  }
+
+  const drawTable = (
+    cols: PdfTableColumn[],
+    rows: PdfTableRow[],
+    emptyMessage: string
+  ) => {
+    if (rows.length === 0) {
+      drawEmptyRow(emptyMessage);
       return;
     }
-    for (const item of items) {
-      const timePart = item.horaRegistro?.trim() ? ` (${item.horaRegistro.trim()})` : '';
-      const bulletPrefix = `- ${item.prefixo}${timePart}: `;
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      const prefixWidth = doc.getTextWidth(bulletPrefix);
-      doc.setFont('helvetica', 'normal');
-      const descPart = item.descricao?.trim()
-        ? ` — ${descLabel ? `${descLabel}: ` : ''}${item.descricao.trim()}`
-        : '';
-      const periodInfo = calculateDateRangePeriod(item.dataInicial, item.dataFim);
-      const periodSuffix =
-        periodInfo.label && !periodInfo.isInvalid ? ` (${periodInfo.label})` : '';
-      const statusPart =
-        item.dataInicial?.trim() || item.dataFim?.trim()
-          ? item.dataInicial?.trim() && item.dataFim?.trim()
-            ? `${formatDateBR(item.dataInicial.trim())} a ${formatDateBR(item.dataFim.trim())}${periodSuffix}`
-            : item.dataInicial?.trim()
-              ? `Início: ${formatDateBR(item.dataInicial.trim())}`
-              : `Fim: ${formatDateBR(item.dataFim!.trim())}`
-          : `${statusLabel ? `${statusLabel}: ` : ''}${item.motivo || ''}`;
-      const reasonLines = doc.splitTextToSize(
-        `${statusPart}${descPart}`,
-        Math.max(CONTENT_WIDTH_MM - prefixWidth, 40)
-      ) as string[];
 
-      ensureSpace(LINE_HEIGHT * Math.max(reasonLines.length, 1));
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(15, 23, 42);
-      doc.text(bulletPrefix, MARGIN_X_MM, y);
+    const colWidths = cols.map((c) => (CONTENT_WIDTH_MM * c.widthPct) / 100);
+    const drawTableHeader = () => {
+      const thH = 4.8;
+      ensureSpace(thH + 6);
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.25);
+      doc.line(MARGIN_X_MM, y + thH, MARGIN_X_MM + CONTENT_WIDTH_MM, y + thH);
 
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(30, 41, 59);
-      if (reasonLines.length > 0) {
-        doc.text(reasonLines[0], MARGIN_X_MM + prefixWidth, y);
-        y += LINE_HEIGHT;
-        for (let i = 1; i < reasonLines.length; i++) {
-          ensureSpace(LINE_HEIGHT);
-          doc.text(reasonLines[i], MARGIN_X_MM + 4, y);
-          y += LINE_HEIGHT;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.8);
+      doc.setTextColor(100, 116, 139);
+      let cx = MARGIN_X_MM;
+      cols.forEach((col, i) => {
+        const padLeft = i === 0 ? 2.6 : 1.5;
+        doc.text(col.header.toUpperCase(), cx + padLeft, y + 3.3);
+        cx += colWidths[i];
+      });
+      y += thH;
+    };
+
+    drawTableHeader();
+
+    rows.forEach((row) => {
+      const cellLines = row.cells.map((cell, i) => {
+        const col = cols[i];
+        doc.setFont(
+          col.mono ? 'courier' : 'helvetica',
+          cell.bold ?? col.bold ? 'bold' : 'normal'
+        );
+        doc.setFontSize(8.0);
+        const padH = (i === 0 ? 2.6 : 1.5) + (i === cols.length - 1 ? 2.6 : 1.5);
+        return doc.splitTextToSize(cell.text || '—', Math.max(colWidths[i] - padH, 10)) as string[];
+      });
+
+      const maxLines = Math.max(...cellLines.map((l) => l.length), 1);
+      const lineStep = 3.5;
+      const baseRowH = maxLines * lineStep + 2.3;
+
+      let noteLines: string[] = [];
+      let noteH = 0;
+      if (row.note) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.5);
+        noteLines = doc.splitTextToSize(`Obs.: ${row.note}`, CONTENT_WIDTH_MM - 7.5) as string[];
+        noteH = noteLines.length * 3.3 + 2.2;
+      }
+
+      const totalRowH = baseRowH + noteH;
+      if (y + totalRowH > CONTENT_MAX_Y_MM) {
+        doc.addPage();
+        paintPageBackground();
+        y = CONTENT_START_Y_MM;
+        drawTableHeader();
+      }
+
+      // Open horizontal hairline only (no vertical box edges)
+      doc.setDrawColor(241, 245, 249);
+      doc.setLineWidth(0.22);
+      doc.line(MARGIN_X_MM, y + totalRowH, MARGIN_X_MM + CONTENT_WIDTH_MM, y + totalRowH);
+
+      let cx = MARGIN_X_MM;
+      row.cells.forEach((cell, i) => {
+        const col = cols[i];
+        const padLeft = i === 0 ? 2.6 : 1.5;
+        const isMuted = cell.text === '—';
+        doc.setFont(
+          col.mono && !isMuted ? 'courier' : 'helvetica',
+          !isMuted && (cell.bold ?? col.bold) ? 'bold' : 'normal'
+        );
+        doc.setFontSize(8.0);
+        if (isMuted) {
+          doc.setTextColor(148, 163, 184);
+        } else if (cell.color) {
+          doc.setTextColor(...cell.color);
+        } else {
+          doc.setTextColor(30, 41, 59);
         }
-      } else {
-        y += LINE_HEIGHT;
+
+        let cy = y + 3.6;
+        for (const line of cellLines[i]) {
+          doc.text(line, cx + padLeft, cy);
+          cy += lineStep;
+        }
+        cx += colWidths[i];
+      });
+
+      if (row.note && noteLines.length > 0) {
+        const noteY = y + baseRowH - 0.2;
+        doc.setFillColor(252, 211, 77); // amber-300 left accent line
+        doc.rect(MARGIN_X_MM + 2.6, noteY + 0.3, 0.55, noteH - 1.6, 'F');
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.5);
+        doc.setTextColor(71, 85, 105);
+        let ny = noteY + 2.7;
+        for (const nLine of noteLines) {
+          doc.text(nLine, MARGIN_X_MM + 4.8, ny);
+          ny += 3.3;
+        }
       }
-      if (item.observacoes?.trim()) {
-        addParagraph(`  Observações: ${item.observacoes.trim()}`);
-      }
-    }
+
+      y += totalRowH;
+    });
   };
 
-  const parsed = parseShiftPeriod(form.periodo);
-  const turnoLabel =
-    form.periodo?.trim() || (form.turno ?? parsed.turno).trim() || 'Não informado';
-  const supervisao = (form.supervisao || '').trim();
-  const liderTurnoLt = (form.editorLt || '').trim();
-  const editor = (form.editor || '').trim();
-  const efetivo = (form.efetivo || '').trim();
+  // 2) Efetivo — Ausências
   const ausencias = form.ausencias ?? [];
-  const hasAusencias = ausencias.length > 0 || form.ausencia === 'sim';
-  const ausenciaTexto = hasAusencias ? `SIM${ausencias.length > 0 ? ` (${ausencias.length})` : ''}` : 'NÃO';
-  const dataFormatada = formatDateBR(form.dataTurno) || 'Não informada';
-  const vazamentosLista = form.vazamentosLista ?? [];
-  const vazamentoTexto = (() => {
-    if (vazamentosLista.length > 0) {
-      return `SIM (${vazamentosLista.length})`;
-    }
-    if (form.vazamentoJet === 'sim') {
-      const details: string[] = [];
-      if (form.vazamentoLocal?.trim()) {
-        details.push(`Local: ${form.vazamentoLocal.trim()}`);
-      }
-      if (form.vazamentoExemplo?.trim()) {
-        const detailLabel = getJetLeakLocationDetailLabel(form.vazamentoLocal);
-        details.push(`${detailLabel}: ${form.vazamentoExemplo.trim()}`);
-      }
-      if (form.vazamentoFrota?.trim()) {
-        details.push(`Frota: ${form.vazamentoFrota.trim()}`);
-      }
-      if (form.vazamentoOperador?.trim()) {
-        details.push(`Operador: ${form.vazamentoOperador.trim()}`);
-      }
-      if (form.vazamentoUsoMantas === 'sim') {
-        const qtd = form.vazamentoQtdMantas?.trim();
-        details.push(`Uso de mantas: SIM${qtd ? ` (${qtd})` : ''}`);
-      } else if (form.vazamentoUsoMantas === 'nao') {
-        details.push('Uso de mantas: NÃO');
-      }
-      if (form.vazamentoHoraFato?.trim()) {
-        details.push(`Hr. Fato: ${form.vazamentoHoraFato.trim()}`);
-      }
-      return details.length > 0 ? `SIM — ${details.join(' | ')}` : 'SIM';
-    }
-    if (form.vazamentoJet === 'nao') {
-      return 'NÃO';
-    }
-    return form.teveVazamento
-      ? `SIM${form.detalheVazamento.trim() ? ` — ${form.detalheVazamento.trim()}` : ''}`
-      : 'NÃO (Sem vazamento)';
-  })();
-  const vazamentoObs = form.ocorrenciaTurno.trim();
+  const hasLegacyAusencias = ausencias.length === 0 && form.ausencia === 'sim';
+  const efetivoLegacy = (form.efetivo || '').trim();
 
-  addLabeledField('DATA:', dataFormatada);
-  addLabeledField('TURNO:', turnoLabel);
-  if (supervisao) {
-    addLabeledField('SUPERVISÃO:', supervisao);
-  }
-  if (liderTurnoLt) {
-    addLabeledField('LÍDER DE TURNO (LT):', liderTurnoLt);
-  }
-  if (editor) {
-    addLabeledField('EDITOR:', editor);
+  drawSectionBar('Efetivo — Ausências');
+
+  if (ausencias.length > 0) {
+    drawTable(
+      [
+        { header: 'Nome do colaborador', widthPct: 34, bold: true },
+        { header: 'Ausência', widthPct: 21, bold: true },
+        { header: 'Motivo', widthPct: 31 },
+        { header: 'Hr. Saída', widthPct: 14 },
+      ],
+      ausencias.map((item) => {
+        const label =
+          item.motivo === 'atestado'
+            ? 'Justificada'
+            : item.motivo === 'saida_turno'
+              ? 'Durante Turno'
+              : 'Não Justificado';
+        const color: [number, number, number] =
+          item.motivo === 'atestado'
+            ? [3, 105, 161]
+            : item.motivo === 'saida_turno'
+              ? [180, 83, 9]
+              : [185, 28, 28];
+        return {
+          cells: [
+            { text: item.nome, color: [15, 23, 42] },
+            { text: label, color },
+            { text: item.observacao?.trim() || '—' },
+            {
+              text:
+                item.motivo === 'saida_turno' && item.horarioSaida?.trim()
+                  ? item.horarioSaida.trim()
+                  : '—',
+            },
+          ],
+        };
+      }),
+      'Nenhuma ausência registrada no turno.'
+    );
+  } else if (hasLegacyAusencias && efetivoLegacy) {
+    drawMessageRow(`Colaborador: ${efetivoLegacy}`);
+  } else {
+    drawEmptyRow('Nenhuma ausência registrada no turno.');
   }
 
-  y += 2.5;
-  addLabeledField('AUSÊNCIA:', ausenciaTexto);
-  if (hasAusencias) {
-    if (ausencias.length > 0) {
-      for (const item of ausencias) {
-        const bulletPrefix = `- ${item.nome} — `;
-        const reasonText = formatAbsenceReason(item);
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(10);
-        const prefixWidth = doc.getTextWidth(bulletPrefix);
-        doc.setFont('helvetica', 'normal');
-        const reasonLines = doc.splitTextToSize(
-          reasonText,
-          Math.max(CONTENT_WIDTH_MM - prefixWidth, 40)
-        ) as string[];
+  y += 3.8;
 
-        ensureSpace(LINE_HEIGHT * Math.max(reasonLines.length, 1));
-        doc.setFont('helvetica', 'bold');
-        doc.setTextColor(15, 23, 42);
-        doc.text(bulletPrefix, MARGIN_X_MM, y);
-
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(30, 41, 59);
-        if (reasonLines.length > 0) {
-          doc.text(reasonLines[0], MARGIN_X_MM + prefixWidth, y);
-          y += LINE_HEIGHT;
-          for (let i = 1; i < reasonLines.length; i++) {
-            ensureSpace(LINE_HEIGHT);
-            doc.text(reasonLines[i], MARGIN_X_MM + 4, y);
-            y += LINE_HEIGHT;
-          }
-        } else {
-          y += LINE_HEIGHT;
-        }
-      }
-    } else if (efetivo) {
-      addSectionTitle('NOME DO COLABORADOR:');
-      addParagraph(efetivo);
-    }
-  }
-
-  y += 3;
+  // 3) Permissões de Trabalho (PT's)
   const ptsLista = form.ptsLista ?? [];
-  const ptsResumo =
-    ptsLista.length > 0
-      ? `SIM (${ptsLista.length})`
-      : form.ptsEmitidas.trim() && form.ptsEmitidas.trim() !== '0'
-        ? form.ptsEmitidas.trim()
-        : 'NÃO';
-  addLabeledField("PT'S (PERMISSÕES DE TRABALHO):", ptsResumo);
+  const ptsLegacy = form.ptsEmitidas.trim();
+  const hasLegacyPts = ptsLista.length === 0 && Boolean(ptsLegacy) && ptsLegacy !== '0';
+
+  drawSectionBar("Permissões de Trabalho (PT's)");
 
   if (ptsLista.length > 0) {
-    for (const item of ptsLista) {
-      const bulletPrefix = `- PT ${item.numero} — `;
-      const detailsText = formatWorkPermitDetails(item);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      const prefixWidth = doc.getTextWidth(bulletPrefix);
-      doc.setFont('helvetica', 'normal');
-      const detailLines = doc.splitTextToSize(
-        detailsText,
-        Math.max(CONTENT_WIDTH_MM - prefixWidth, 40)
-      ) as string[];
-
-      ensureSpace(LINE_HEIGHT * Math.max(detailLines.length, 1));
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(15, 23, 42);
-      doc.text(bulletPrefix, MARGIN_X_MM, y);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(30, 41, 59);
-      if (detailLines.length > 0) {
-        doc.text(detailLines[0], MARGIN_X_MM + prefixWidth, y);
-        y += LINE_HEIGHT;
-        for (let i = 1; i < detailLines.length; i++) {
-          ensureSpace(LINE_HEIGHT);
-          doc.text(detailLines[i], MARGIN_X_MM + 4, y);
-          y += LINE_HEIGHT;
-        }
-      } else {
-        y += LINE_HEIGHT;
-      }
-    }
+    drawTable(
+      [
+        { header: 'Nº da PT', widthPct: 14, bold: true },
+        { header: 'Local', widthPct: 24 },
+        { header: 'Serviço / Descrição', widthPct: 40 },
+        { header: 'Emissor', widthPct: 22 },
+      ],
+      ptsLista.map((item) => ({
+        cells: [
+          { text: item.numero, color: [15, 23, 42] },
+          { text: item.local?.trim() || '—' },
+          { text: item.descricao?.trim() || '—' },
+          { text: item.emissor?.trim() || '—' },
+        ],
+      })),
+      "Nenhuma Permissão de Trabalho emitida no turno."
+    );
+  } else if (hasLegacyPts) {
+    drawMessageRow(`Total emitido: ${ptsLegacy}`);
+  } else {
+    drawEmptyRow("Nenhuma Permissão de Trabalho emitida no turno.");
   }
 
-  addLabeledField('VAZAMENTO DE JET:', vazamentoTexto);
+  y += 3.8;
+
+  // 4) Segurança Operacional — Vazamento de JET
+  const vazamentosLista = form.vazamentosLista ?? [];
+  const hasLegacyVazamento =
+    vazamentosLista.length === 0 &&
+    (form.vazamentoJet === 'sim' || form.teveVazamento);
+
+  drawSectionBar('Segurança Operacional — Vazamento de JET');
 
   if (vazamentosLista.length > 0) {
-    for (const item of vazamentosLista) {
-      const summaryLine = `- ${formatJetLeakDetails(item)}`;
-      addParagraph(summaryLine);
-      if (item.observacoes?.trim()) {
-        addParagraph(`  Observações: ${item.observacoes.trim()}`);
+    drawTable(
+      [
+        { header: 'Local', widthPct: 26, bold: true },
+        { header: 'Frota', widthPct: 16, bold: true, mono: true },
+        { header: 'Operador', widthPct: 28 },
+        { header: 'Mantas', widthPct: 15 },
+        { header: 'Hr. Fato', widthPct: 15 },
+      ],
+      vazamentosLista.map((item) => ({
+        cells: [
+          {
+            text: `${item.local || '—'}${item.detalheLocal ? ` — ${item.detalheLocal}` : ''}`,
+            color: [15, 23, 42],
+          },
+          { text: item.frota?.trim() || '—' },
+          { text: item.operador?.trim() || '—' },
+          { text: item.usouMantas && item.qtdMantas ? item.qtdMantas : '0' },
+          { text: item.horaFato?.trim() || '—' },
+        ],
+        note: item.observacoes?.trim() || undefined,
+      })),
+      'Sem registro de vazamento de JET no turno.'
+    );
+  } else if (hasLegacyVazamento) {
+    const legacyDetails: string[] = [];
+    if (form.vazamentoJet === 'sim') {
+      if (form.vazamentoLocal?.trim()) legacyDetails.push(`Local: ${form.vazamentoLocal.trim()}`);
+      if (form.vazamentoExemplo?.trim()) {
+        legacyDetails.push(
+          `${getJetLeakLocationDetailLabel(form.vazamentoLocal)}: ${form.vazamentoExemplo.trim()}`
+        );
       }
+      if (form.vazamentoFrota?.trim()) legacyDetails.push(`Frota: ${form.vazamentoFrota.trim()}`);
+      if (form.vazamentoOperador?.trim()) {
+        legacyDetails.push(`Operador: ${form.vazamentoOperador.trim()}`);
+      }
+      if (form.vazamentoUsoMantas === 'sim') {
+        legacyDetails.push(
+          `Mantas: SIM${form.vazamentoQtdMantas?.trim() ? ` (${form.vazamentoQtdMantas.trim()})` : ''}`
+        );
+      }
+      if (form.vazamentoHoraFato?.trim()) {
+        legacyDetails.push(`Hr. Fato: ${form.vazamentoHoraFato.trim()}`);
+      }
+    } else if (form.detalheVazamento.trim()) {
+      legacyDetails.push(form.detalheVazamento.trim());
     }
-  } else if (vazamentoObs) {
-    addLabeledField('OBSERVAÇÕES (VAZAMENTO):', vazamentoObs);
+    const obsPart = form.ocorrenciaTurno.trim()
+      ? `\nObs.: ${form.ocorrenciaTurno.trim()}`
+      : '';
+    drawMessageRow(`${legacyDetails.join(' | ') || 'Vazamento registrado'}${obsPart}`);
+  } else {
+    drawEmptyRow('Sem registro de vazamento de JET no turno.');
   }
 
-  addSectionTitle('FROTAS FORA DE SERVIÇO:');
-  addFleetList(form.frotasForaServico, 'Nenhuma frota fora de serviço.');
+  y += 3.8;
 
-  addSectionTitle('OBSERVAÇÕES — FROTAS EM HIBERNAÇÃO:');
-  addFleetList(form.frotasHibernacao, 'Nenhuma frota em hibernação.');
+  // 5) Status Frotas (sem caixa envolvendo sub-caixas)
+  const frotasFora = form.frotasForaServico ?? [];
+  const frotasHibernacao = form.frotasHibernacao ?? [];
+  const frotasLiberadas = form.frotasLiberadas ?? [];
 
-  addSectionTitle('FROTAS LIBERADAS:');
-  addFleetList(
-    form.frotasLiberadas ?? [],
-    'Nenhuma frota liberada.',
-    'Responsável',
-    'Setor'
+  drawSectionBar('Status Frotas');
+
+  y += 2.2;
+
+  drawSubSectionBar('Fora de Serviço', 'amber');
+  drawTable(
+    [
+      { header: 'Frota nº', widthPct: 16, bold: true, mono: true },
+      { header: 'Motivo', widthPct: 22, bold: true },
+      { header: 'Observações', widthPct: 48 },
+      { header: 'Hr. Reg.', widthPct: 14 },
+    ],
+    frotasFora.map((item) => ({
+      cells: [
+        { text: item.prefixo, color: [15, 23, 42] },
+        { text: item.motivo || '—' },
+        { text: item.descricao?.trim() || '—' },
+        { text: item.horaRegistro?.trim() || '—' },
+      ],
+    })),
+    'Nenhuma frota fora de serviço.'
   );
 
-  if (form.observacoesExtra.trim()) {
-    addSectionTitle('OBSERVAÇÕES ADICIONAIS:');
-    addParagraph(form.observacoesExtra.trim());
+  y += 3.2;
+
+  drawSubSectionBar('Em Hibernação', 'sky');
+  drawTable(
+    [
+      { header: 'Frota nº', widthPct: 16, bold: true, mono: true },
+      { header: 'Data Inicial', widthPct: 15 },
+      { header: 'Data Fim', widthPct: 15 },
+      { header: 'Observações', widthPct: 38 },
+      { header: 'Período', widthPct: 16, bold: true },
+    ],
+    frotasHibernacao.map((item) => {
+      const period = calculateDateRangePeriod(item.dataInicial, item.dataFim);
+      return {
+        cells: [
+          { text: item.prefixo, color: [15, 23, 42] },
+          { text: item.dataInicial ? formatDateBR(item.dataInicial) : '—' },
+          { text: item.dataFim ? formatDateBR(item.dataFim) : '—' },
+          { text: item.descricao?.trim() || '—' },
+          { text: period.label && !period.isInvalid ? period.label : '—' },
+        ],
+      };
+    }),
+    'Nenhuma frota em hibernação.'
+  );
+
+  y += 3.2;
+
+  drawSubSectionBar('Liberado', 'emerald');
+  drawTable(
+    [
+      { header: 'Frota nº', widthPct: 16, bold: true, mono: true },
+      { header: 'Setor', widthPct: 18, bold: true },
+      { header: 'Responsável', widthPct: 20 },
+      { header: 'Observação', widthPct: 33 },
+      { header: 'Hr. Reg.', widthPct: 13 },
+    ],
+    frotasLiberadas.map((item) => ({
+      cells: [
+        { text: item.prefixo, color: [15, 23, 42] },
+        { text: item.motivo || '—' },
+        { text: item.descricao?.trim() || '—' },
+        { text: item.observacoes?.trim() || '—' },
+        { text: item.horaRegistro?.trim() || '—' },
+      ],
+    })),
+    'Nenhuma frota liberada.'
+  );
+
+  y += 3.4;
+
+  // 6) Ocorrências / Observações Adicionais
+  const ocorrenciasExtra = (form.observacoesExtra || '').trim();
+  drawSectionBar('Ocorrências / Observações Adicionais');
+
+  if (ocorrenciasExtra) {
+    drawMessageRow(ocorrenciasExtra);
+  } else {
+    drawEmptyRow('Nenhuma ocorrência adicional registrada.');
+  }
+
+  // Stamp metadata footer on every page directly above the bottom letterhead stripe
+  const totalPages = doc.getNumberOfPages();
+  const footerLineY = 276;
+  const footerTextY = 279.8;
+  const footerLeft = form.numeroRegistro ? `REGISTRO #${form.numeroRegistro}` : '';
+
+  for (let page = 1; page <= totalPages; page++) {
+    doc.setPage(page);
+    doc.setDrawColor(16, 85, 62);
+    doc.setLineWidth(0.25);
+    doc.line(MARGIN_X_MM, footerLineY, A4_WIDTH_MM - MARGIN_X_MM, footerLineY);
+
+    if (footerLeft) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.2);
+      doc.setTextColor(6, 78, 59);
+      doc.text(footerLeft, MARGIN_X_MM, footerTextY);
+    }
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(100, 116, 139);
+    const footerRight =
+      totalPages > 1
+        ? `Gerado em ${generatedAt} • Pág. ${page}/${totalPages}`
+        : `Gerado em ${generatedAt}`;
+    doc.text(footerRight, A4_WIDTH_MM - MARGIN_X_MM, footerTextY, {
+      align: 'right',
+    });
+  }
+
+  if (options?.autoPrint) {
+    doc.autoPrint({ variant: 'non-conform' });
   }
 
   const filename = buildPdfFilename(form);
@@ -571,6 +847,22 @@ export async function downloadReportPdf(form: ShiftReportForm): Promise<{
 }> {
   const { blob, filename } = await generateReportPdfFile(form);
   triggerDownload(blob, filename);
+  return { filename };
+}
+
+export async function printReportPdf(form: ShiftReportForm): Promise<{
+  filename: string;
+}> {
+  const { blob, filename } = await generateReportPdfFile(form, { autoPrint: true });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
   return { filename };
 }
 
